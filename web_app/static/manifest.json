@@ -1,0 +1,25 @@
+{
+  "name": "Brazil SmS — Loja Oficial de Números Virtuais",
+  "short_name": "Brazil SmS",
+  "description": "Ativação instantânea de números virtuais para WhatsApp e centenas de aplicativos com entrega em menos de 10 segundos.",
+  "start_url": "/",
+  "display": "standalone",
+  "background_color": "#0f172a",
+  "theme_color": "#10b981",
+  "orientation": "portrait-primary",
+  "icons": [
+    {
+      "src": "/static/icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png",
+      "purpose": "any maskable"
+    },
+    {
+      "src": "/static/icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "any maskable"
+    }
+  ],
+  "categories": ["utilities", "business", "shopping"]
+}

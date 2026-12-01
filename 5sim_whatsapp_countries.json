@@ -1,0 +1,1322 @@
+[
+  {
+    "code": "brazil",
+    "name": "Brasil",
+    "flag": "🇧🇷",
+    "cost_rub": 1.25,
+    "default_price": 1.5,
+    "stock": 292013,
+    "cost_usd": 1.25,
+    "cost_brl_supplier": 7.25
+  },
+  {
+    "code": "usa",
+    "name": "Estados Unidos",
+    "flag": "🇺🇸",
+    "cost_rub": 0.85,
+    "default_price": 1.5,
+    "stock": 42712,
+    "cost_usd": 0.85,
+    "cost_brl_supplier": 4.93
+  },
+  {
+    "code": "canada",
+    "name": "Canadá",
+    "flag": "🇨🇦",
+    "cost_rub": 0.66,
+    "default_price": 1.5,
+    "stock": 5785322,
+    "cost_usd": 0.66,
+    "cost_brl_supplier": 3.83
+  },
+  {
+    "code": "england",
+    "name": "Reino Unido",
+    "flag": "🇬🇧",
+    "cost_rub": 0.935,
+    "default_price": 1.5,
+    "stock": 2598757,
+    "cost_usd": 0.935,
+    "cost_brl_supplier": 5.42
+  },
+  {
+    "code": "portugal",
+    "name": "Portugal",
+    "flag": "🇵🇹",
+    "cost_rub": 1.5,
+    "default_price": 1.5,
+    "stock": 153670,
+    "cost_usd": 1.5,
+    "cost_brl_supplier": 8.7
+  },
+  {
+    "code": "argentina",
+    "name": "Argentina",
+    "flag": "🇦🇷",
+    "cost_rub": 0.2513,
+    "default_price": 1.5,
+    "stock": 2311875,
+    "cost_usd": 0.2513,
+    "cost_brl_supplier": 1.46
+  },
+  {
+    "code": "colombia",
+    "name": "Colômbia",
+    "flag": "🇨🇴",
+    "cost_rub": 0.38,
+    "default_price": 1.5,
+    "stock": 2846037,
+    "cost_usd": 0.38,
+    "cost_brl_supplier": 2.2
+  },
+  {
+    "code": "spain",
+    "name": "Espanha",
+    "flag": "🇪🇸",
+    "cost_rub": 2.2436,
+    "default_price": 1.5,
+    "stock": 486606,
+    "cost_usd": 2.2436,
+    "cost_brl_supplier": 13.01
+  },
+  {
+    "code": "mexico",
+    "name": "México",
+    "flag": "🇲🇽",
+    "cost_rub": 1.85,
+    "default_price": 1.5,
+    "stock": 2340658,
+    "cost_usd": 1.85,
+    "cost_brl_supplier": 10.73
+  },
+  {
+    "code": "france",
+    "name": "França",
+    "flag": "🇫🇷",
+    "cost_rub": 2.99,
+    "default_price": 1.5,
+    "stock": 2485765,
+    "cost_usd": 2.99,
+    "cost_brl_supplier": 17.34
+  },
+  {
+    "code": "germany",
+    "name": "Alemanha",
+    "flag": "🇩🇪",
+    "cost_rub": 4.0,
+    "default_price": 1.5,
+    "stock": 133,
+    "cost_usd": 4.0,
+    "cost_brl_supplier": 23.2
+  },
+  {
+    "code": "italy",
+    "name": "Itália",
+    "flag": "🇮🇹",
+    "cost_rub": 4.5,
+    "default_price": 1.5,
+    "stock": 150930,
+    "cost_usd": 4.5,
+    "cost_brl_supplier": 26.1
+  },
+  {
+    "code": "afghanistan",
+    "name": "Afeganistão",
+    "flag": "🇦🇫",
+    "cost_rub": 0.7692,
+    "default_price": 1.5,
+    "stock": 207643,
+    "cost_usd": 0.7692,
+    "cost_brl_supplier": 4.46
+  },
+  {
+    "code": "albania",
+    "name": "Albânia",
+    "flag": "🇦🇱",
+    "cost_rub": 0.2461,
+    "default_price": 1.5,
+    "stock": 41241,
+    "cost_usd": 0.2461,
+    "cost_brl_supplier": 1.43
+  },
+  {
+    "code": "angola",
+    "name": "Angola",
+    "flag": "🇦🇴",
+    "cost_rub": 0.3231,
+    "default_price": 1.5,
+    "stock": 21687,
+    "cost_usd": 0.3231,
+    "cost_brl_supplier": 1.87
+  },
+  {
+    "code": "antiguaandbarbuda",
+    "name": "Antiguaandbarbuda",
+    "flag": "🌐",
+    "cost_rub": 0.2564,
+    "default_price": 1.5,
+    "stock": 63039,
+    "cost_usd": 0.2564,
+    "cost_brl_supplier": 1.49
+  },
+  {
+    "code": "armenia",
+    "name": "Armênia",
+    "flag": "🇦🇲",
+    "cost_rub": 0.5346,
+    "default_price": 1.5,
+    "stock": 129875,
+    "cost_usd": 0.5346,
+    "cost_brl_supplier": 3.1
+  },
+  {
+    "code": "aruba",
+    "name": "Aruba",
+    "flag": "🌐",
+    "cost_rub": 1.7,
+    "default_price": 1.5,
+    "stock": 19799,
+    "cost_usd": 1.7,
+    "cost_brl_supplier": 9.86
+  },
+  {
+    "code": "australia",
+    "name": "Austrália",
+    "flag": "🇦🇺",
+    "cost_rub": 4.6225,
+    "default_price": 1.5,
+    "stock": 126088,
+    "cost_usd": 4.6225,
+    "cost_brl_supplier": 26.81
+  },
+  {
+    "code": "azerbaijan",
+    "name": "Azerbaijão",
+    "flag": "🇦🇿",
+    "cost_rub": 0.3846,
+    "default_price": 1.5,
+    "stock": 592596,
+    "cost_usd": 0.3846,
+    "cost_brl_supplier": 2.23
+  },
+  {
+    "code": "bahrain",
+    "name": "Bahrein",
+    "flag": "🇧🇭",
+    "cost_rub": 2.2,
+    "default_price": 1.5,
+    "stock": 1517,
+    "cost_usd": 2.2,
+    "cost_brl_supplier": 12.76
+  },
+  {
+    "code": "bangladesh",
+    "name": "Bangladesh",
+    "flag": "🇧🇩",
+    "cost_rub": 1.0,
+    "default_price": 1.5,
+    "stock": 95169,
+    "cost_usd": 1.0,
+    "cost_brl_supplier": 5.8
+  },
+  {
+    "code": "barbados",
+    "name": "Barbados",
+    "flag": "🌐",
+    "cost_rub": 0.2634,
+    "default_price": 1.5,
+    "stock": 97174,
+    "cost_usd": 0.2634,
+    "cost_brl_supplier": 1.53
+  },
+  {
+    "code": "benin",
+    "name": "Benin",
+    "flag": "🌐",
+    "cost_rub": 0.373,
+    "default_price": 1.5,
+    "stock": 109674,
+    "cost_usd": 0.373,
+    "cost_brl_supplier": 2.16
+  },
+  {
+    "code": "bhutane",
+    "name": "Bhutane",
+    "flag": "🌐",
+    "cost_rub": 0.1718,
+    "default_price": 1.5,
+    "stock": 121319,
+    "cost_usd": 0.1718,
+    "cost_brl_supplier": 1.0
+  },
+  {
+    "code": "belarus",
+    "name": "Bielorrússia",
+    "flag": "🇧🇾",
+    "cost_rub": 0.5128,
+    "default_price": 1.5,
+    "stock": 0,
+    "cost_usd": 0.5128,
+    "cost_brl_supplier": 2.97
+  },
+  {
+    "code": "botswana",
+    "name": "Botswana",
+    "flag": "🌐",
+    "cost_rub": 0.3295,
+    "default_price": 1.5,
+    "stock": 116629,
+    "cost_usd": 0.3295,
+    "cost_brl_supplier": 1.91
+  },
+  {
+    "code": "bulgaria",
+    "name": "Bulgária",
+    "flag": "🇧🇬",
+    "cost_rub": 0.9675,
+    "default_price": 1.5,
+    "stock": 37927,
+    "cost_usd": 0.9675,
+    "cost_brl_supplier": 5.61
+  },
+  {
+    "code": "burkinafaso",
+    "name": "Burkinafaso",
+    "flag": "🌐",
+    "cost_rub": 0.2955,
+    "default_price": 1.5,
+    "stock": 98859,
+    "cost_usd": 0.2955,
+    "cost_brl_supplier": 1.71
+  },
+  {
+    "code": "burundi",
+    "name": "Burundi",
+    "flag": "🌐",
+    "cost_rub": 0.2918,
+    "default_price": 1.5,
+    "stock": 108379,
+    "cost_usd": 0.2918,
+    "cost_brl_supplier": 1.69
+  },
+  {
+    "code": "belgium",
+    "name": "Bélgica",
+    "flag": "🇧🇪",
+    "cost_rub": 1.9,
+    "default_price": 1.5,
+    "stock": 232,
+    "cost_usd": 1.9,
+    "cost_brl_supplier": 11.02
+  },
+  {
+    "code": "bih",
+    "name": "Bósnia e Herzegovina",
+    "flag": "🇧🇦",
+    "cost_rub": 0.3064,
+    "default_price": 1.5,
+    "stock": 117681,
+    "cost_usd": 0.3064,
+    "cost_brl_supplier": 1.78
+  },
+  {
+    "code": "cameroon",
+    "name": "Camarões",
+    "flag": "🇨🇲",
+    "cost_rub": 0.3495,
+    "default_price": 1.5,
+    "stock": 2267040,
+    "cost_usd": 0.3495,
+    "cost_brl_supplier": 2.03
+  },
+  {
+    "code": "cambodia",
+    "name": "Camboja",
+    "flag": "🇰🇭",
+    "cost_rub": 0.3423,
+    "default_price": 1.5,
+    "stock": 1923728,
+    "cost_usd": 0.3423,
+    "cost_brl_supplier": 1.99
+  },
+  {
+    "code": "capeverde",
+    "name": "Capeverde",
+    "flag": "🌐",
+    "cost_rub": 0.3423,
+    "default_price": 1.5,
+    "stock": 29743,
+    "cost_usd": 0.3423,
+    "cost_brl_supplier": 1.99
+  },
+  {
+    "code": "cyprus",
+    "name": "Chipre",
+    "flag": "🇨🇾",
+    "cost_rub": 1.6032,
+    "default_price": 1.5,
+    "stock": 18341,
+    "cost_usd": 1.6032,
+    "cost_brl_supplier": 9.3
+  },
+  {
+    "code": "congo",
+    "name": "Congo",
+    "flag": "🌐",
+    "cost_rub": 0.2237,
+    "default_price": 1.5,
+    "stock": 80468,
+    "cost_usd": 0.2237,
+    "cost_brl_supplier": 1.3
+  },
+  {
+    "code": "costarica",
+    "name": "Costa Rica",
+    "flag": "🇨🇷",
+    "cost_rub": 0.2032,
+    "default_price": 1.5,
+    "stock": 291594,
+    "cost_usd": 0.2032,
+    "cost_brl_supplier": 1.18
+  },
+  {
+    "code": "ivorycoast",
+    "name": "Costa do Marfim",
+    "flag": "🇨🇮",
+    "cost_rub": 0.3962,
+    "default_price": 1.5,
+    "stock": 113607,
+    "cost_usd": 0.3962,
+    "cost_brl_supplier": 2.3
+  },
+  {
+    "code": "croatia",
+    "name": "Croácia",
+    "flag": "🇭🇷",
+    "cost_rub": 0.2384,
+    "default_price": 1.5,
+    "stock": 2226,
+    "cost_usd": 0.2384,
+    "cost_brl_supplier": 1.38
+  },
+  {
+    "code": "denmark",
+    "name": "Dinamarca",
+    "flag": "🇩🇰",
+    "cost_rub": 4.4,
+    "default_price": 1.5,
+    "stock": 0,
+    "cost_usd": 4.4,
+    "cost_brl_supplier": 25.52
+  },
+  {
+    "code": "djibouti",
+    "name": "Djibouti",
+    "flag": "🌐",
+    "cost_rub": 0.2564,
+    "default_price": 1.5,
+    "stock": 111495,
+    "cost_usd": 0.2564,
+    "cost_brl_supplier": 1.49
+  },
+  {
+    "code": "dominicana",
+    "name": "Dominicana",
+    "flag": "🌐",
+    "cost_rub": 0.2051,
+    "default_price": 1.5,
+    "stock": 107204,
+    "cost_usd": 0.2051,
+    "cost_brl_supplier": 1.19
+  },
+  {
+    "code": "easttimor",
+    "name": "Easttimor",
+    "flag": "🌐",
+    "cost_rub": 0.1128,
+    "default_price": 1.5,
+    "stock": 120321,
+    "cost_usd": 0.1128,
+    "cost_brl_supplier": 0.65
+  },
+  {
+    "code": "egypt",
+    "name": "Egito",
+    "flag": "🇪🇬",
+    "cost_rub": 1.0,
+    "default_price": 1.5,
+    "stock": 2165757,
+    "cost_usd": 1.0,
+    "cost_brl_supplier": 5.8
+  },
+  {
+    "code": "ecuador",
+    "name": "Equador",
+    "flag": "🇪🇨",
+    "cost_rub": 0.3564,
+    "default_price": 1.5,
+    "stock": 1346542,
+    "cost_usd": 0.3564,
+    "cost_brl_supplier": 2.07
+  },
+  {
+    "code": "equatorialguinea",
+    "name": "Equatorialguinea",
+    "flag": "🌐",
+    "cost_rub": 0.9782,
+    "default_price": 1.5,
+    "stock": 44470,
+    "cost_usd": 0.9782,
+    "cost_brl_supplier": 5.67
+  },
+  {
+    "code": "slovakia",
+    "name": "Eslováquia",
+    "flag": "🇸🇰",
+    "cost_rub": 0.45,
+    "default_price": 1.5,
+    "stock": 18820,
+    "cost_usd": 0.45,
+    "cost_brl_supplier": 2.61
+  },
+  {
+    "code": "slovenia",
+    "name": "Eslovênia",
+    "flag": "🇸🇮",
+    "cost_rub": 0.4,
+    "default_price": 1.5,
+    "stock": 55468,
+    "cost_usd": 0.4,
+    "cost_brl_supplier": 2.32
+  },
+  {
+    "code": "estonia",
+    "name": "Estônia",
+    "flag": "🇪🇪",
+    "cost_rub": 0.7,
+    "default_price": 1.5,
+    "stock": 1463323,
+    "cost_usd": 0.7,
+    "cost_brl_supplier": 4.06
+  },
+  {
+    "code": "ethiopia",
+    "name": "Etiópia",
+    "flag": "🇪🇹",
+    "cost_rub": 0.2385,
+    "default_price": 1.5,
+    "stock": 155384,
+    "cost_usd": 0.2385,
+    "cost_brl_supplier": 1.38
+  },
+  {
+    "code": "philippines",
+    "name": "Filipinas",
+    "flag": "🇵🇭",
+    "cost_rub": 0.335,
+    "default_price": 1.5,
+    "stock": 2649383,
+    "cost_usd": 0.335,
+    "cost_brl_supplier": 1.94
+  },
+  {
+    "code": "finland",
+    "name": "Finlândia",
+    "flag": "🇫🇮",
+    "cost_rub": 1.5,
+    "default_price": 1.5,
+    "stock": 91938,
+    "cost_usd": 1.5,
+    "cost_brl_supplier": 8.7
+  },
+  {
+    "code": "frenchguiana",
+    "name": "Frenchguiana",
+    "flag": "🌐",
+    "cost_rub": 0.4282,
+    "default_price": 1.5,
+    "stock": 9835,
+    "cost_usd": 0.4282,
+    "cost_brl_supplier": 2.48
+  },
+  {
+    "code": "gabon",
+    "name": "Gabon",
+    "flag": "🌐",
+    "cost_rub": 0.4115,
+    "default_price": 1.5,
+    "stock": 113778,
+    "cost_usd": 0.4115,
+    "cost_brl_supplier": 2.39
+  },
+  {
+    "code": "gambia",
+    "name": "Gambia",
+    "flag": "🌐",
+    "cost_rub": 0.3863,
+    "default_price": 1.5,
+    "stock": 1751517,
+    "cost_usd": 0.3863,
+    "cost_brl_supplier": 2.24
+  },
+  {
+    "code": "ghana",
+    "name": "Gana",
+    "flag": "🇬🇭",
+    "cost_rub": 0.3461,
+    "default_price": 1.5,
+    "stock": 411888,
+    "cost_usd": 0.3461,
+    "cost_brl_supplier": 2.01
+  },
+  {
+    "code": "georgia",
+    "name": "Geórgia",
+    "flag": "🇬🇪",
+    "cost_rub": 1.1,
+    "default_price": 1.5,
+    "stock": 98,
+    "cost_usd": 1.1,
+    "cost_brl_supplier": 6.38
+  },
+  {
+    "code": "greece",
+    "name": "Grécia",
+    "flag": "🇬🇷",
+    "cost_rub": 0.5477,
+    "default_price": 1.5,
+    "stock": 144110,
+    "cost_usd": 0.5477,
+    "cost_brl_supplier": 3.18
+  },
+  {
+    "code": "guatemala",
+    "name": "Guatemala",
+    "flag": "🇬🇹",
+    "cost_rub": 0.2513,
+    "default_price": 1.5,
+    "stock": 187749,
+    "cost_usd": 0.2513,
+    "cost_brl_supplier": 1.46
+  },
+  {
+    "code": "guyana",
+    "name": "Guiana",
+    "flag": "🇬🇾",
+    "cost_rub": 0.3275,
+    "default_price": 1.5,
+    "stock": 15174,
+    "cost_usd": 0.3275,
+    "cost_brl_supplier": 1.9
+  },
+  {
+    "code": "guinea",
+    "name": "Guinea",
+    "flag": "🌐",
+    "cost_rub": 0.5961,
+    "default_price": 1.5,
+    "stock": 116199,
+    "cost_usd": 0.5961,
+    "cost_brl_supplier": 3.46
+  },
+  {
+    "code": "guineabissau",
+    "name": "Guineabissau",
+    "flag": "🌐",
+    "cost_rub": 0.2705,
+    "default_price": 1.5,
+    "stock": 113632,
+    "cost_usd": 0.2705,
+    "cost_brl_supplier": 1.57
+  },
+  {
+    "code": "haiti",
+    "name": "Haiti",
+    "flag": "🇭🇹",
+    "cost_rub": 0.2632,
+    "default_price": 1.5,
+    "stock": 1681999,
+    "cost_usd": 0.2632,
+    "cost_brl_supplier": 1.53
+  },
+  {
+    "code": "netherlands",
+    "name": "Holanda",
+    "flag": "🇳🇱",
+    "cost_rub": 1.5,
+    "default_price": 1.5,
+    "stock": 4895640,
+    "cost_usd": 1.5,
+    "cost_brl_supplier": 8.7
+  },
+  {
+    "code": "honduras",
+    "name": "Honduras",
+    "flag": "🇭🇳",
+    "cost_rub": 0.6,
+    "default_price": 1.5,
+    "stock": 143647,
+    "cost_usd": 0.6,
+    "cost_brl_supplier": 3.48
+  },
+  {
+    "code": "hongkong",
+    "name": "Hong Kong",
+    "flag": "🇭🇰",
+    "cost_rub": 1.0,
+    "default_price": 1.5,
+    "stock": 1889657,
+    "cost_usd": 1.0,
+    "cost_brl_supplier": 5.8
+  },
+  {
+    "code": "hungary",
+    "name": "Hungria",
+    "flag": "🇭🇺",
+    "cost_rub": 0.2564,
+    "default_price": 1.5,
+    "stock": 14640,
+    "cost_usd": 0.2564,
+    "cost_brl_supplier": 1.49
+  },
+  {
+    "code": "indonesia",
+    "name": "Indonésia",
+    "flag": "🇮🇩",
+    "cost_rub": 0.25,
+    "default_price": 1.5,
+    "stock": 2588136,
+    "cost_usd": 0.25,
+    "cost_brl_supplier": 1.45
+  },
+  {
+    "code": "ireland",
+    "name": "Irlanda",
+    "flag": "🇮🇪",
+    "cost_rub": 0.8,
+    "default_price": 1.5,
+    "stock": 1301746,
+    "cost_usd": 0.8,
+    "cost_brl_supplier": 4.64
+  },
+  {
+    "code": "israel",
+    "name": "Israel",
+    "flag": "🇮🇱",
+    "cost_rub": 0.6795,
+    "default_price": 1.5,
+    "stock": 4015332,
+    "cost_usd": 0.6795,
+    "cost_brl_supplier": 3.94
+  },
+  {
+    "code": "jamaica",
+    "name": "Jamaica",
+    "flag": "🇯🇲",
+    "cost_rub": 0.75,
+    "default_price": 1.5,
+    "stock": 16139,
+    "cost_usd": 0.75,
+    "cost_brl_supplier": 4.35
+  },
+  {
+    "code": "jordan",
+    "name": "Jordânia",
+    "flag": "🇯🇴",
+    "cost_rub": 0.3064,
+    "default_price": 1.5,
+    "stock": 0,
+    "cost_usd": 0.3064,
+    "cost_brl_supplier": 1.78
+  },
+  {
+    "code": "kuwait",
+    "name": "Kuwait",
+    "flag": "🇰🇼",
+    "cost_rub": 0.6795,
+    "default_price": 1.5,
+    "stock": 130937,
+    "cost_usd": 0.6795,
+    "cost_brl_supplier": 3.94
+  },
+  {
+    "code": "laos",
+    "name": "Laos",
+    "flag": "🇱🇦",
+    "cost_rub": 0.1916,
+    "default_price": 1.5,
+    "stock": 1104116,
+    "cost_usd": 0.1916,
+    "cost_brl_supplier": 1.11
+  },
+  {
+    "code": "lesotho",
+    "name": "Lesotho",
+    "flag": "🌐",
+    "cost_rub": 0.2564,
+    "default_price": 1.5,
+    "stock": 109360,
+    "cost_usd": 0.2564,
+    "cost_brl_supplier": 1.49
+  },
+  {
+    "code": "latvia",
+    "name": "Letônia",
+    "flag": "🇱🇻",
+    "cost_rub": 1.2821,
+    "default_price": 1.5,
+    "stock": 2054413,
+    "cost_usd": 1.2821,
+    "cost_brl_supplier": 7.44
+  },
+  {
+    "code": "liberia",
+    "name": "Liberia",
+    "flag": "🌐",
+    "cost_rub": 0.1673,
+    "default_price": 1.5,
+    "stock": 125496,
+    "cost_usd": 0.1673,
+    "cost_brl_supplier": 0.97
+  },
+  {
+    "code": "lithuania",
+    "name": "Lituânia",
+    "flag": "🇱🇹",
+    "cost_rub": 0.8974,
+    "default_price": 1.5,
+    "stock": 1102141,
+    "cost_usd": 0.8974,
+    "cost_brl_supplier": 5.2
+  },
+  {
+    "code": "macau",
+    "name": "Macau",
+    "flag": "🌐",
+    "cost_rub": 0.2705,
+    "default_price": 1.5,
+    "stock": 911718,
+    "cost_usd": 0.2705,
+    "cost_brl_supplier": 1.57
+  },
+  {
+    "code": "malawi",
+    "name": "Malawi",
+    "flag": "🌐",
+    "cost_rub": 0.2705,
+    "default_price": 1.5,
+    "stock": 132586,
+    "cost_usd": 0.2705,
+    "cost_brl_supplier": 1.57
+  },
+  {
+    "code": "maldives",
+    "name": "Maldives",
+    "flag": "🌐",
+    "cost_rub": 0.7,
+    "default_price": 1.5,
+    "stock": 104658,
+    "cost_usd": 0.7,
+    "cost_brl_supplier": 4.06
+  },
+  {
+    "code": "malaysia",
+    "name": "Malásia",
+    "flag": "🇲🇾",
+    "cost_rub": 0.99,
+    "default_price": 1.5,
+    "stock": 4043884,
+    "cost_usd": 0.99,
+    "cost_brl_supplier": 5.74
+  },
+  {
+    "code": "morocco",
+    "name": "Marrocos",
+    "flag": "🇲🇦",
+    "cost_rub": 0.6346,
+    "default_price": 1.5,
+    "stock": 3854042,
+    "cost_usd": 0.6346,
+    "cost_brl_supplier": 3.68
+  },
+  {
+    "code": "mauritania",
+    "name": "Mauritania",
+    "flag": "🌐",
+    "cost_rub": 0.3423,
+    "default_price": 1.5,
+    "stock": 130118,
+    "cost_usd": 0.3423,
+    "cost_brl_supplier": 1.99
+  },
+  {
+    "code": "mauritius",
+    "name": "Maurício",
+    "flag": "🇲🇺",
+    "cost_rub": 1.0,
+    "default_price": 1.5,
+    "stock": 109900,
+    "cost_usd": 1.0,
+    "cost_brl_supplier": 5.8
+  },
+  {
+    "code": "moldova",
+    "name": "Moldávia",
+    "flag": "🇲🇩",
+    "cost_rub": 0.8,
+    "default_price": 1.5,
+    "stock": 183804,
+    "cost_usd": 0.8,
+    "cost_brl_supplier": 4.64
+  },
+  {
+    "code": "mongolia",
+    "name": "Mongólia",
+    "flag": "🇲🇳",
+    "cost_rub": 0.7692,
+    "default_price": 1.5,
+    "stock": 299587,
+    "cost_usd": 0.7692,
+    "cost_brl_supplier": 4.46
+  },
+  {
+    "code": "montenegro",
+    "name": "Montenegro",
+    "flag": "🇲🇪",
+    "cost_rub": 2.0,
+    "default_price": 1.5,
+    "stock": 5458,
+    "cost_usd": 2.0,
+    "cost_brl_supplier": 11.6
+  },
+  {
+    "code": "mozambique",
+    "name": "Moçambique",
+    "flag": "🇲🇿",
+    "cost_rub": 0.3277,
+    "default_price": 1.5,
+    "stock": 26910,
+    "cost_usd": 0.3277,
+    "cost_brl_supplier": 1.9
+  },
+  {
+    "code": "namibia",
+    "name": "Namibia",
+    "flag": "🌐",
+    "cost_rub": 0.3596,
+    "default_price": 1.5,
+    "stock": 10260,
+    "cost_usd": 0.3596,
+    "cost_brl_supplier": 2.09
+  },
+  {
+    "code": "nepal",
+    "name": "Nepal",
+    "flag": "🇳🇵",
+    "cost_rub": 0.75,
+    "default_price": 1.5,
+    "stock": 66150,
+    "cost_usd": 0.75,
+    "cost_brl_supplier": 4.35
+  },
+  {
+    "code": "newcaledonia",
+    "name": "Newcaledonia",
+    "flag": "🌐",
+    "cost_rub": 0.4282,
+    "default_price": 1.5,
+    "stock": 12926,
+    "cost_usd": 0.4282,
+    "cost_brl_supplier": 2.48
+  },
+  {
+    "code": "nicaragua",
+    "name": "Nicarágua",
+    "flag": "🇳🇮",
+    "cost_rub": 0.2179,
+    "default_price": 1.5,
+    "stock": 105517,
+    "cost_usd": 0.2179,
+    "cost_brl_supplier": 1.26
+  },
+  {
+    "code": "nigeria",
+    "name": "Nigéria",
+    "flag": "🇳🇬",
+    "cost_rub": 0.2769,
+    "default_price": 1.5,
+    "stock": 2486653,
+    "cost_usd": 0.2769,
+    "cost_brl_supplier": 1.61
+  },
+  {
+    "code": "norway",
+    "name": "Noruega",
+    "flag": "🇳🇴",
+    "cost_rub": 0.55,
+    "default_price": 1.5,
+    "stock": 1602,
+    "cost_usd": 0.55,
+    "cost_brl_supplier": 3.19
+  },
+  {
+    "code": "panama",
+    "name": "Panamá",
+    "flag": "🇵🇦",
+    "cost_rub": 0.3961,
+    "default_price": 1.5,
+    "stock": 107919,
+    "cost_usd": 0.3961,
+    "cost_brl_supplier": 2.3
+  },
+  {
+    "code": "pakistan",
+    "name": "Paquistão",
+    "flag": "🇵🇰",
+    "cost_rub": 1.5,
+    "default_price": 1.5,
+    "stock": 133211,
+    "cost_usd": 1.5,
+    "cost_brl_supplier": 8.7
+  },
+  {
+    "code": "paraguay",
+    "name": "Paraguai",
+    "flag": "🇵🇾",
+    "cost_rub": 0.5,
+    "default_price": 1.5,
+    "stock": 103830,
+    "cost_usd": 0.5,
+    "cost_brl_supplier": 2.9
+  },
+  {
+    "code": "peru",
+    "name": "Peru",
+    "flag": "🇵🇪",
+    "cost_rub": 0.35,
+    "default_price": 1.5,
+    "stock": 213486,
+    "cost_usd": 0.35,
+    "cost_brl_supplier": 2.03
+  },
+  {
+    "code": "poland",
+    "name": "Polônia",
+    "flag": "🇵🇱",
+    "cost_rub": 1.833,
+    "default_price": 1.5,
+    "stock": 2379969,
+    "cost_usd": 1.833,
+    "cost_brl_supplier": 10.63
+  },
+  {
+    "code": "puertorico",
+    "name": "Puertorico",
+    "flag": "🌐",
+    "cost_rub": 2.0,
+    "default_price": 1.5,
+    "stock": 112864,
+    "cost_usd": 2.0,
+    "cost_brl_supplier": 11.6
+  },
+  {
+    "code": "kenya",
+    "name": "Quênia",
+    "flag": "🇰🇪",
+    "cost_rub": 0.2856,
+    "default_price": 1.5,
+    "stock": 1281026,
+    "cost_usd": 0.2856,
+    "cost_brl_supplier": 1.66
+  },
+  {
+    "code": "czech",
+    "name": "República Tcheca",
+    "flag": "🇨🇿",
+    "cost_rub": 1.75,
+    "default_price": 1.5,
+    "stock": 148308,
+    "cost_usd": 1.75,
+    "cost_brl_supplier": 10.15
+  },
+  {
+    "code": "reunion",
+    "name": "Reunion",
+    "flag": "🌐",
+    "cost_rub": 0.4282,
+    "default_price": 1.5,
+    "stock": 114668,
+    "cost_usd": 0.4282,
+    "cost_brl_supplier": 2.48
+  },
+  {
+    "code": "romania",
+    "name": "Romênia",
+    "flag": "🇷🇴",
+    "cost_rub": 0.3,
+    "default_price": 1.5,
+    "stock": 108,
+    "cost_usd": 0.3,
+    "cost_brl_supplier": 1.74
+  },
+  {
+    "code": "rwanda",
+    "name": "Rwanda",
+    "flag": "🌐",
+    "cost_rub": 0.3077,
+    "default_price": 1.5,
+    "stock": 118005,
+    "cost_usd": 0.3077,
+    "cost_brl_supplier": 1.78
+  },
+  {
+    "code": "saintkittsandnevis",
+    "name": "Saintkittsandnevis",
+    "flag": "🌐",
+    "cost_rub": 1.7,
+    "default_price": 1.5,
+    "stock": 7105,
+    "cost_usd": 1.7,
+    "cost_brl_supplier": 9.86
+  },
+  {
+    "code": "saintlucia",
+    "name": "Saintlucia",
+    "flag": "🌐",
+    "cost_rub": 0.7064,
+    "default_price": 1.5,
+    "stock": 13382,
+    "cost_usd": 0.7064,
+    "cost_brl_supplier": 4.1
+  },
+  {
+    "code": "saintvincentandgrenadines",
+    "name": "Saintvincentandgrenadines",
+    "flag": "🌐",
+    "cost_rub": 0.4282,
+    "default_price": 1.5,
+    "stock": 0,
+    "cost_usd": 0.4282,
+    "cost_brl_supplier": 2.48
+  },
+  {
+    "code": "salvador",
+    "name": "Salvador",
+    "flag": "🌐",
+    "cost_rub": 0.1282,
+    "default_price": 1.5,
+    "stock": 3582,
+    "cost_usd": 0.1282,
+    "cost_brl_supplier": 0.74
+  },
+  {
+    "code": "senegal",
+    "name": "Senegal",
+    "flag": "🇸🇳",
+    "cost_rub": 0.4128,
+    "default_price": 1.5,
+    "stock": 520369,
+    "cost_usd": 0.4128,
+    "cost_brl_supplier": 2.39
+  },
+  {
+    "code": "sierraleone",
+    "name": "Sierraleone",
+    "flag": "🌐",
+    "cost_rub": 0.3487,
+    "default_price": 1.5,
+    "stock": 118571,
+    "cost_usd": 0.3487,
+    "cost_brl_supplier": 2.02
+  },
+  {
+    "code": "srilanka",
+    "name": "Sri Lanka",
+    "flag": "🇱🇰",
+    "cost_rub": 0.56,
+    "default_price": 1.5,
+    "stock": 96930,
+    "cost_usd": 0.56,
+    "cost_brl_supplier": 3.25
+  },
+  {
+    "code": "suriname",
+    "name": "Suriname",
+    "flag": "🇸🇷",
+    "cost_rub": 0.2397,
+    "default_price": 1.5,
+    "stock": 96997,
+    "cost_usd": 0.2397,
+    "cost_brl_supplier": 1.39
+  },
+  {
+    "code": "sweden",
+    "name": "Suécia",
+    "flag": "🇸🇪",
+    "cost_rub": 0.49,
+    "default_price": 1.5,
+    "stock": 578949,
+    "cost_usd": 0.49,
+    "cost_brl_supplier": 2.84
+  },
+  {
+    "code": "swaziland",
+    "name": "Swaziland",
+    "flag": "🌐",
+    "cost_rub": 0.2737,
+    "default_price": 1.5,
+    "stock": 108082,
+    "cost_usd": 0.2737,
+    "cost_brl_supplier": 1.59
+  },
+  {
+    "code": "serbia",
+    "name": "Sérvia",
+    "flag": "🇷🇸",
+    "cost_rub": 0.65,
+    "default_price": 1.5,
+    "stock": 268986,
+    "cost_usd": 0.65,
+    "cost_brl_supplier": 3.77
+  },
+  {
+    "code": "thailand",
+    "name": "Tailândia",
+    "flag": "🇹🇭",
+    "cost_rub": 0.67,
+    "default_price": 1.5,
+    "stock": 2226393,
+    "cost_usd": 0.67,
+    "cost_brl_supplier": 3.89
+  },
+  {
+    "code": "taiwan",
+    "name": "Taiwan",
+    "flag": "🇹🇼",
+    "cost_rub": 2.0,
+    "default_price": 1.5,
+    "stock": 270020,
+    "cost_usd": 2.0,
+    "cost_brl_supplier": 11.6
+  },
+  {
+    "code": "tajikistan",
+    "name": "Tajikistan",
+    "flag": "🌐",
+    "cost_rub": 0.45,
+    "default_price": 1.5,
+    "stock": 0,
+    "cost_usd": 0.45,
+    "cost_brl_supplier": 2.61
+  },
+  {
+    "code": "togo",
+    "name": "Togo",
+    "flag": "🌐",
+    "cost_rub": 0.4321,
+    "default_price": 1.5,
+    "stock": 141652,
+    "cost_usd": 0.4321,
+    "cost_brl_supplier": 2.51
+  },
+  {
+    "code": "turkmenistan",
+    "name": "Turkmenistan",
+    "flag": "🌐",
+    "cost_rub": 0.4282,
+    "default_price": 1.5,
+    "stock": 0,
+    "cost_usd": 0.4282,
+    "cost_brl_supplier": 2.48
+  },
+  {
+    "code": "ukraine",
+    "name": "Ucrânia",
+    "flag": "🇺🇦",
+    "cost_rub": 0.75,
+    "default_price": 1.5,
+    "stock": 0,
+    "cost_usd": 0.75,
+    "cost_brl_supplier": 4.35
+  },
+  {
+    "code": "uganda",
+    "name": "Uganda",
+    "flag": "🇺🇬",
+    "cost_rub": 0.298,
+    "default_price": 1.5,
+    "stock": 99777,
+    "cost_usd": 0.298,
+    "cost_brl_supplier": 1.73
+  },
+  {
+    "code": "uruguay",
+    "name": "Uruguai",
+    "flag": "🇺🇾",
+    "cost_rub": 0.3263,
+    "default_price": 1.5,
+    "stock": 123232,
+    "cost_usd": 0.3263,
+    "cost_brl_supplier": 1.89
+  },
+  {
+    "code": "uzbekistan",
+    "name": "Uzbequistão",
+    "flag": "🇺🇿",
+    "cost_rub": 0.4487,
+    "default_price": 1.5,
+    "stock": 0,
+    "cost_usd": 0.4487,
+    "cost_brl_supplier": 2.6
+  },
+  {
+    "code": "vietnam",
+    "name": "Vietnã",
+    "flag": "🇻🇳",
+    "cost_rub": 0.6,
+    "default_price": 1.5,
+    "stock": 2234561,
+    "cost_usd": 0.6,
+    "cost_brl_supplier": 3.48
+  },
+  {
+    "code": "zambia",
+    "name": "Zâmbia",
+    "flag": "🇿🇲",
+    "cost_rub": 0.3769,
+    "default_price": 1.5,
+    "stock": 106205,
+    "cost_usd": 0.3769,
+    "cost_brl_supplier": 2.19
+  },
+  {
+    "code": "southafrica",
+    "name": "África do Sul",
+    "flag": "🇿🇦",
+    "cost_rub": 0.48,
+    "default_price": 1.5,
+    "stock": 5667841,
+    "cost_usd": 0.48,
+    "cost_brl_supplier": 2.78
+  },
+  {
+    "code": "austria",
+    "name": "Áustria",
+    "flag": "🇦🇹",
+    "cost_rub": 2.3,
+    "default_price": 1.5,
+    "stock": 1171750,
+    "cost_usd": 2.3,
+    "cost_brl_supplier": 13.34
+  },
+  {
+    "code": "india",
+    "name": "Índia",
+    "flag": "🇮🇳",
+    "cost_rub": 1.75,
+    "default_price": 1.5,
+    "stock": 1273335,
+    "cost_usd": 1.75,
+    "cost_brl_supplier": 10.15
+  }
+]

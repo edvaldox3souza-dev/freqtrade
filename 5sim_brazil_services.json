@@ -1,0 +1,3032 @@
+{
+  "163som": {
+    "cost_usd": 0.0641,
+    "stock": 585703,
+    "cost_brl_supplier": 0.37
+  },
+  "1688": {
+    "cost_usd": 0.0641,
+    "stock": 44658,
+    "cost_brl_supplier": 0.37
+  },
+  "1kkirana": {
+    "cost_usd": 0.0513,
+    "stock": 39653,
+    "cost_brl_supplier": 0.3
+  },
+  "1mg": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "1xbet": {
+    "cost_usd": 0.2308,
+    "stock": 0,
+    "cost_brl_supplier": 1.34
+  },
+  "23red": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "2dehands": {
+    "cost_usd": 0.5,
+    "stock": 0,
+    "cost_brl_supplier": 2.9
+  },
+  "32red": {
+    "cost_usd": 0.1154,
+    "stock": 43698,
+    "cost_brl_supplier": 0.67
+  },
+  "3fun": {
+    "cost_usd": 0.2026,
+    "stock": 2652,
+    "cost_brl_supplier": 1.18
+  },
+  "7eleven": {
+    "cost_usd": 0.5,
+    "stock": 0,
+    "cost_brl_supplier": 2.9
+  },
+  "888casino": {
+    "cost_usd": 0.1026,
+    "stock": 640788,
+    "cost_brl_supplier": 0.6
+  },
+  "99acres": {
+    "cost_usd": 0.1026,
+    "stock": 498186,
+    "cost_brl_supplier": 0.6
+  },
+  "99app": {
+    "cost_usd": 0.0897,
+    "stock": 1894858,
+    "cost_brl_supplier": 0.52
+  },
+  "abasteceai": {
+    "cost_usd": 0.7692,
+    "stock": 49365,
+    "cost_brl_supplier": 4.46
+  },
+  "ace2three": {
+    "cost_usd": 0.0769,
+    "stock": 8270687,
+    "cost_brl_supplier": 0.45
+  },
+  "adani": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "adda52": {
+    "cost_usd": 0.0769,
+    "stock": 39653,
+    "cost_brl_supplier": 0.45
+  },
+  "adidas": {
+    "cost_usd": 0.0641,
+    "stock": 68249,
+    "cost_brl_supplier": 0.37
+  },
+  "adobe": {
+    "cost_usd": 0.1785,
+    "stock": 8991378,
+    "cost_brl_supplier": 1.04
+  },
+  "agroinform": {
+    "cost_usd": 0.0641,
+    "stock": 67129,
+    "cost_brl_supplier": 0.37
+  },
+  "aiqfome": {
+    "cost_usd": 0.1923,
+    "stock": 8914915,
+    "cost_brl_supplier": 1.12
+  },
+  "airbnb": {
+    "cost_usd": 0.2692,
+    "stock": 304980,
+    "cost_brl_supplier": 1.56
+  },
+  "airtel": {
+    "cost_usd": 0.0192,
+    "stock": 17589,
+    "cost_brl_supplier": 0.11
+  },
+  "aitu": {
+    "cost_usd": 0.1026,
+    "stock": 40854,
+    "cost_brl_supplier": 0.6
+  },
+  "akelni": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "alfa": {
+    "cost_usd": 0.0641,
+    "stock": 199405,
+    "cost_brl_supplier": 0.37
+  },
+  "algida": {
+    "cost_usd": 0.0897,
+    "stock": 572802,
+    "cost_brl_supplier": 0.52
+  },
+  "alibaba": {
+    "cost_usd": 0.1718,
+    "stock": 156115,
+    "cost_brl_supplier": 1.0
+  },
+  "aliexpress": {
+    "cost_usd": 0.0244,
+    "stock": 1444117,
+    "cost_brl_supplier": 0.14
+  },
+  "alipay": {
+    "cost_usd": 0.2362,
+    "stock": 265186,
+    "cost_brl_supplier": 1.37
+  },
+  "allegro": {
+    "cost_usd": 0.0769,
+    "stock": 6394005,
+    "cost_brl_supplier": 0.45
+  },
+  "amasia": {
+    "cost_usd": 0.1154,
+    "stock": 47337,
+    "cost_brl_supplier": 0.67
+  },
+  "amazon": {
+    "cost_usd": 0.1,
+    "stock": 2096757,
+    "cost_brl_supplier": 0.58
+  },
+  "angi": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "ankama": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "aol": {
+    "cost_usd": 0.1265,
+    "stock": 274823,
+    "cost_brl_supplier": 0.73
+  },
+  "apollo": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "apple": {
+    "cost_usd": 0.0385,
+    "stock": 298850,
+    "cost_brl_supplier": 0.22
+  },
+  "arenaplus": {
+    "cost_usd": 0.1192,
+    "stock": 6733120,
+    "cost_brl_supplier": 0.69
+  },
+  "atlasearth": {
+    "cost_usd": 0.2,
+    "stock": 0,
+    "cost_brl_supplier": 1.16
+  },
+  "auchan": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "azino": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "b4ucabs": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "badoo": {
+    "cost_usd": 0.1667,
+    "stock": 1363700,
+    "cost_brl_supplier": 0.97
+  },
+  "baidu": {
+    "cost_usd": 0.0603,
+    "stock": 2165191,
+    "cost_brl_supplier": 0.35
+  },
+  "bajajfinserv": {
+    "cost_usd": 0.0769,
+    "stock": 261831,
+    "cost_brl_supplier": 0.45
+  },
+  "banqi": {
+    "cost_usd": 0.1026,
+    "stock": 2000146,
+    "cost_brl_supplier": 0.6
+  },
+  "bazos": {
+    "cost_usd": 0.0231,
+    "stock": 17191,
+    "cost_brl_supplier": 0.13
+  },
+  "bebeclub": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "beccric": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "bereal": {
+    "cost_usd": 0.1,
+    "stock": 39655,
+    "cost_brl_supplier": 0.58
+  },
+  "bet365": {
+    "cost_usd": 0.0769,
+    "stock": 1415833,
+    "cost_brl_supplier": 0.45
+  },
+  "betano": {
+    "cost_usd": 0.4,
+    "stock": 0,
+    "cost_brl_supplier": 2.32
+  },
+  "betfair": {
+    "cost_usd": 0.1026,
+    "stock": 64855,
+    "cost_brl_supplier": 0.6
+  },
+  "betvet": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "bharatpetroleum": {
+    "cost_usd": 0.1244,
+    "stock": 0,
+    "cost_brl_supplier": 0.72
+  },
+  "biedronka": {
+    "cost_usd": 0.0218,
+    "stock": 311490,
+    "cost_brl_supplier": 0.13
+  },
+  "bigbasket": {
+    "cost_usd": 0.0513,
+    "stock": 48631,
+    "cost_brl_supplier": 0.3
+  },
+  "bigbazaar": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "bigolive": {
+    "cost_usd": 0.0769,
+    "stock": 286571,
+    "cost_brl_supplier": 0.45
+  },
+  "biketown": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "bilibili": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "billmill": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "binmo": {
+    "cost_usd": 0.0551,
+    "stock": 593405,
+    "cost_brl_supplier": 0.32
+  },
+  "bip": {
+    "cost_usd": 0.1,
+    "stock": 39655,
+    "cost_brl_supplier": 0.58
+  },
+  "bisu": {
+    "cost_usd": 0.1026,
+    "stock": 40230,
+    "cost_brl_supplier": 0.6
+  },
+  "bitaqaty": {
+    "cost_usd": 0.0897,
+    "stock": 40230,
+    "cost_brl_supplier": 0.52
+  },
+  "bitclout": {
+    "cost_usd": 0.0641,
+    "stock": 47663,
+    "cost_brl_supplier": 0.37
+  },
+  "bitexen": {
+    "cost_usd": 0.2577,
+    "stock": 643436,
+    "cost_brl_supplier": 1.49
+  },
+  "bitlo": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "bitso": {
+    "cost_usd": 0.1005,
+    "stock": 2057905,
+    "cost_brl_supplier": 0.58
+  },
+  "bittube": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "blablacar": {
+    "cost_usd": 0.0641,
+    "stock": 4455500,
+    "cost_brl_supplier": 0.37
+  },
+  "blizzard": {
+    "cost_usd": 0.3077,
+    "stock": 324123,
+    "cost_brl_supplier": 1.78
+  },
+  "blued": {
+    "cost_usd": 0.0641,
+    "stock": 40854,
+    "cost_brl_supplier": 0.37
+  },
+  "boddess": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "boletomovil": {
+    "cost_usd": 0.2244,
+    "stock": 528345,
+    "cost_brl_supplier": 1.3
+  },
+  "bolt": {
+    "cost_usd": 0.0769,
+    "stock": 77891,
+    "cost_brl_supplier": 0.45
+  },
+  "botim": {
+    "cost_usd": 0.0897,
+    "stock": 66988,
+    "cost_brl_supplier": 0.52
+  },
+  "brand20ua": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "brevo": {
+    "cost_usd": 0.2423,
+    "stock": 38220,
+    "cost_brl_supplier": 1.41
+  },
+  "bumble": {
+    "cost_usd": 0.0889,
+    "stock": 277104,
+    "cost_brl_supplier": 0.52
+  },
+  "burgerking": {
+    "cost_usd": 0.1026,
+    "stock": 759963,
+    "cost_brl_supplier": 0.6
+  },
+  "cabify": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "cadburyperk": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "cafebazaar": {
+    "cost_usd": 0.0897,
+    "stock": 40854,
+    "cost_brl_supplier": 0.52
+  },
+  "caixa": {
+    "cost_usd": 0.852,
+    "stock": 93,
+    "cost_brl_supplier": 4.94
+  },
+  "cardekho": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "careem": {
+    "cost_usd": 0.2599,
+    "stock": 236954,
+    "cost_brl_supplier": 1.51
+  },
+  "carousell": {
+    "cost_usd": 0.1026,
+    "stock": 264225,
+    "cost_brl_supplier": 0.6
+  },
+  "carrefour": {
+    "cost_usd": 0.1231,
+    "stock": 8905176,
+    "cost_brl_supplier": 0.71
+  },
+  "cashkaro": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "cashmine": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "cathay": {
+    "cost_usd": 0.2782,
+    "stock": 51998,
+    "cost_brl_supplier": 1.61
+  },
+  "cdkeys": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "cekkazan": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "celebe": {
+    "cost_usd": 0.0128,
+    "stock": 505016,
+    "cost_brl_supplier": 0.07
+  },
+  "chaingefinance": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "chamet": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "citybase": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "classicrummy": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "classpass": {
+    "cost_usd": 0.0769,
+    "stock": 39825,
+    "cost_brl_supplier": 0.45
+  },
+  "claudeai": {
+    "cost_usd": 0.0756,
+    "stock": 632832,
+    "cost_brl_supplier": 0.44
+  },
+  "clickentregas": {
+    "cost_usd": 0.0897,
+    "stock": 478601,
+    "cost_brl_supplier": 0.52
+  },
+  "cliqq": {
+    "cost_usd": 0.1026,
+    "stock": 40230,
+    "cost_brl_supplier": 0.6
+  },
+  "cloudbet": {
+    "cost_usd": 0.0897,
+    "stock": 517330,
+    "cost_brl_supplier": 0.52
+  },
+  "clubhouse": {
+    "cost_usd": 0.0897,
+    "stock": 284619,
+    "cost_brl_supplier": 0.52
+  },
+  "codeium": {
+    "cost_usd": 0.3564,
+    "stock": 283669,
+    "cost_brl_supplier": 2.07
+  },
+  "coindcx": {
+    "cost_usd": 0.0769,
+    "stock": 42362,
+    "cost_brl_supplier": 0.45
+  },
+  "cokfiight": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "communitygaming": {
+    "cost_usd": 0.0641,
+    "stock": 51798,
+    "cost_brl_supplier": 0.37
+  },
+  "coze": {
+    "cost_usd": 0.2308,
+    "stock": 520488,
+    "cost_brl_supplier": 1.34
+  },
+  "craigslist": {
+    "cost_usd": 0.2829,
+    "stock": 305694,
+    "cost_brl_supplier": 1.64
+  },
+  "crickpe": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "cryptocom": {
+    "cost_usd": 0.2718,
+    "stock": 566618,
+    "cost_brl_supplier": 1.58
+  },
+  "cryptonow": {
+    "cost_usd": 0.3,
+    "stock": 0,
+    "cost_brl_supplier": 1.74
+  },
+  "cupid": {
+    "cost_usd": 0.1026,
+    "stock": 64652,
+    "cost_brl_supplier": 0.6
+  },
+  "daki": {
+    "cost_usd": 0.2321,
+    "stock": 5952962,
+    "cost_brl_supplier": 1.35
+  },
+  "daznbet": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "dealshare": {
+    "cost_usd": 0.0897,
+    "stock": 8998422,
+    "cost_brl_supplier": 0.52
+  },
+  "deliveroo": {
+    "cost_usd": 0.1026,
+    "stock": 372388,
+    "cost_brl_supplier": 0.6
+  },
+  "dhani": {
+    "cost_usd": 0.0769,
+    "stock": 42316,
+    "cost_brl_supplier": 0.45
+  },
+  "didi": {
+    "cost_usd": 0.0897,
+    "stock": 282846,
+    "cost_brl_supplier": 0.52
+  },
+  "digikala": {
+    "cost_usd": 0.0769,
+    "stock": 40230,
+    "cost_brl_supplier": 0.45
+  },
+  "dilmil": {
+    "cost_usd": 0.2,
+    "stock": 8976551,
+    "cost_brl_supplier": 1.16
+  },
+  "discord": {
+    "cost_usd": 0.0615,
+    "stock": 1746620,
+    "cost_brl_supplier": 0.36
+  },
+  "disneyhotstar": {
+    "cost_usd": 0.0769,
+    "stock": 40230,
+    "cost_brl_supplier": 0.45
+  },
+  "divar": {
+    "cost_usd": 0.1154,
+    "stock": 39655,
+    "cost_brl_supplier": 0.67
+  },
+  "domdara": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "dominate11": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "dominospizza": {
+    "cost_usd": 0.1026,
+    "stock": 46383,
+    "cost_brl_supplier": 0.6
+  },
+  "doordash": {
+    "cost_usd": 0.1185,
+    "stock": 736299,
+    "cost_brl_supplier": 0.69
+  },
+  "dott": {
+    "cost_usd": 0.2231,
+    "stock": 8954577,
+    "cost_brl_supplier": 1.29
+  },
+  "douyu": {
+    "cost_usd": 0.1026,
+    "stock": 49342,
+    "cost_brl_supplier": 0.6
+  },
+  "dream11": {
+    "cost_usd": 0.1026,
+    "stock": 190303,
+    "cost_brl_supplier": 0.6
+  },
+  "dundle": {
+    "cost_usd": 0.1026,
+    "stock": 52036,
+    "cost_brl_supplier": 0.6
+  },
+  "dunzo": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "earneasy": {
+    "cost_usd": 0.0641,
+    "stock": 45012,
+    "cost_brl_supplier": 0.37
+  },
+  "easypay": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "ebay": {
+    "cost_usd": 0.2893,
+    "stock": 558937,
+    "cost_brl_supplier": 1.68
+  },
+  "ebikegewinnspiel": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "edgeless": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "edufund": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "efsanetr": {
+    "cost_usd": 0.1282,
+    "stock": 420345,
+    "cost_brl_supplier": 0.74
+  },
+  "elante": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "electroneum": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "eneba": {
+    "cost_usd": 0.0897,
+    "stock": 277908,
+    "cost_brl_supplier": 0.52
+  },
+  "enilive": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "enjoei": {
+    "cost_usd": 0.2179,
+    "stock": 5921379,
+    "cost_brl_supplier": 1.26
+  },
+  "epicgames": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "erome": {
+    "cost_usd": 0.1,
+    "stock": 1372247,
+    "cost_brl_supplier": 0.58
+  },
+  "escapefromtarkov": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "etsy": {
+    "cost_usd": 0.4493,
+    "stock": 186638,
+    "cost_brl_supplier": 2.61
+  },
+  "eventbrite": {
+    "cost_usd": 0.216,
+    "stock": 2996712,
+    "cost_brl_supplier": 1.25
+  },
+  "ewargames": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "eyecon": {
+    "cost_usd": 0.1,
+    "stock": 9696,
+    "cost_brl_supplier": 0.58
+  },
+  "ezbuy": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "ezmall": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "facebook": {
+    "cost_usd": 0.16,
+    "stock": 1577198,
+    "cost_brl_supplier": 0.93
+  },
+  "faceit": {
+    "cost_usd": 0.1026,
+    "stock": 5068754,
+    "cost_brl_supplier": 0.6
+  },
+  "factoryai": {
+    "cost_usd": 0.0897,
+    "stock": 0,
+    "cost_brl_supplier": 0.52
+  },
+  "fambase": {
+    "cost_usd": 0.0577,
+    "stock": 39655,
+    "cost_brl_supplier": 0.33
+  },
+  "fan2play": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "farmcare": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "feeld": {
+    "cost_usd": 0.0885,
+    "stock": 2862,
+    "cost_brl_supplier": 0.51
+  },
+  "feetfinder": {
+    "cost_usd": 0.1282,
+    "stock": 39655,
+    "cost_brl_supplier": 0.74
+  },
+  "fiegame": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "fiqsy": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "fiverr": {
+    "cost_usd": 0.05,
+    "stock": 209533,
+    "cost_brl_supplier": 0.29
+  },
+  "flam": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "flink": {
+    "cost_usd": 0.1154,
+    "stock": 39655,
+    "cost_brl_supplier": 0.67
+  },
+  "flipkart": {
+    "cost_usd": 0.0645,
+    "stock": 686461,
+    "cost_brl_supplier": 0.37
+  },
+  "flypgs": {
+    "cost_usd": 0.0897,
+    "stock": 0,
+    "cost_brl_supplier": 0.52
+  },
+  "foodora": {
+    "cost_usd": 0.1026,
+    "stock": 6247359,
+    "cost_brl_supplier": 0.6
+  },
+  "foodpanda": {
+    "cost_usd": 0.2586,
+    "stock": 290860,
+    "cost_brl_supplier": 1.5
+  },
+  "foody": {
+    "cost_usd": 0.1154,
+    "stock": 1051993,
+    "cost_brl_supplier": 0.67
+  },
+  "fortunask": {
+    "cost_usd": 0.641,
+    "stock": 39655,
+    "cost_brl_supplier": 3.72
+  },
+  "forwarding": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "fotocasa": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "freelancercom": {
+    "cost_usd": 0.2308,
+    "stock": 55086,
+    "cost_brl_supplier": 1.34
+  },
+  "freenow": {
+    "cost_usd": 0.2,
+    "stock": 0,
+    "cost_brl_supplier": 1.16
+  },
+  "frizza": {
+    "cost_usd": 0.0568,
+    "stock": 382539,
+    "cost_brl_supplier": 0.33
+  },
+  "fruitz": {
+    "cost_usd": 0.0954,
+    "stock": 1392245,
+    "cost_brl_supplier": 0.55
+  },
+  "g2g": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "gabi": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "galaxy": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "galaxywin": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "gamearena": {
+    "cost_usd": 0.1026,
+    "stock": 40230,
+    "cost_brl_supplier": 0.6
+  },
+  "gameflip": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "gamekit": {
+    "cost_usd": 0.0897,
+    "stock": 40229,
+    "cost_brl_supplier": 0.52
+  },
+  "gamer": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "gamerji": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "gamezy": {
+    "cost_usd": 0.1026,
+    "stock": 291563,
+    "cost_brl_supplier": 0.6
+  },
+  "gappx": {
+    "cost_usd": 0.2333,
+    "stock": 558320,
+    "cost_brl_supplier": 1.35
+  },
+  "gcash": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "geekay": {
+    "cost_usd": 0.0769,
+    "stock": 39900,
+    "cost_brl_supplier": 0.45
+  },
+  "gemini": {
+    "cost_usd": 0.1,
+    "stock": 39655,
+    "cost_brl_supplier": 0.58
+  },
+  "genspark": {
+    "cost_usd": 0.0897,
+    "stock": 7969626,
+    "cost_brl_supplier": 0.52
+  },
+  "get": {
+    "cost_usd": 0.0897,
+    "stock": 0,
+    "cost_brl_supplier": 0.52
+  },
+  "getir": {
+    "cost_usd": 0.0897,
+    "stock": 219797,
+    "cost_brl_supplier": 0.52
+  },
+  "getninjas": {
+    "cost_usd": 0.2308,
+    "stock": 1974926,
+    "cost_brl_supplier": 1.34
+  },
+  "getresponse": {
+    "cost_usd": 0.3154,
+    "stock": 584470,
+    "cost_brl_supplier": 1.83
+  },
+  "gett": {
+    "cost_usd": 0.1026,
+    "stock": 49455,
+    "cost_brl_supplier": 0.6
+  },
+  "gg": {
+    "cost_usd": 0.0769,
+    "stock": 40230,
+    "cost_brl_supplier": 0.45
+  },
+  "gghasia": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "gittigidiyor": {
+    "cost_usd": 0.1026,
+    "stock": 40230,
+    "cost_brl_supplier": 0.6
+  },
+  "global24": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "globus": {
+    "cost_usd": 0.0897,
+    "stock": 40854,
+    "cost_brl_supplier": 0.52
+  },
+  "glovo": {
+    "cost_usd": 0.0897,
+    "stock": 99503,
+    "cost_brl_supplier": 0.52
+  },
+  "glowroad": {
+    "cost_usd": 0.0641,
+    "stock": 554229,
+    "cost_brl_supplier": 0.37
+  },
+  "gmngjourney": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "gmx": {
+    "cost_usd": 0.0462,
+    "stock": 15068,
+    "cost_brl_supplier": 0.27
+  },
+  "gochat": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "gofundme": {
+    "cost_usd": 0.0641,
+    "stock": 50093,
+    "cost_brl_supplier": 0.37
+  },
+  "gojek": {
+    "cost_usd": 0.1026,
+    "stock": 89740,
+    "cost_brl_supplier": 0.6
+  },
+  "goldbet": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "goldenjogos": {
+    "cost_usd": 0.13,
+    "stock": 39655,
+    "cost_brl_supplier": 0.75
+  },
+  "google": {
+    "cost_usd": 0.2,
+    "stock": 587873,
+    "cost_brl_supplier": 1.16
+  },
+  "googlevoice": {
+    "cost_usd": 0.0769,
+    "stock": 1427967,
+    "cost_brl_supplier": 0.45
+  },
+  "grabtaxi": {
+    "cost_usd": 0.0769,
+    "stock": 8471450,
+    "cost_brl_supplier": 0.45
+  },
+  "grailed": {
+    "cost_usd": 0.1384,
+    "stock": 39900,
+    "cost_brl_supplier": 0.8
+  },
+  "green": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "greggs": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "grindr": {
+    "cost_usd": 0.0641,
+    "stock": 2172220,
+    "cost_brl_supplier": 0.37
+  },
+  "grofers": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "groupme": {
+    "cost_usd": 0.0769,
+    "stock": 45911,
+    "cost_brl_supplier": 0.45
+  },
+  "guicheweb": {
+    "cost_usd": 0.241,
+    "stock": 1892280,
+    "cost_brl_supplier": 1.4
+  },
+  "gurubets": {
+    "cost_usd": 0.0897,
+    "stock": 1865501,
+    "cost_brl_supplier": 0.52
+  },
+  "guzmanygomez": {
+    "cost_usd": 1.3,
+    "stock": 0,
+    "cost_brl_supplier": 7.54
+  },
+  "gyftr": {
+    "cost_usd": 0.0897,
+    "stock": 44920,
+    "cost_brl_supplier": 0.52
+  },
+  "hamrahaval": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "happn": {
+    "cost_usd": 0.1154,
+    "stock": 289860,
+    "cost_brl_supplier": 0.67
+  },
+  "healthandglow": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "hepsiburadacom": {
+    "cost_usd": 0.1026,
+    "stock": 121861,
+    "cost_brl_supplier": 0.6
+  },
+  "hermes": {
+    "cost_usd": 0.0769,
+    "stock": 51207,
+    "cost_brl_supplier": 0.45
+  },
+  "hezzl": {
+    "cost_usd": 0.0641,
+    "stock": 721018,
+    "cost_brl_supplier": 0.37
+  },
+  "hily": {
+    "cost_usd": 0.0769,
+    "stock": 40954,
+    "cost_brl_supplier": 0.45
+  },
+  "hinge": {
+    "cost_usd": 0.0897,
+    "stock": 240115,
+    "cost_brl_supplier": 0.52
+  },
+  "hirect": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "hkticketing": {
+    "cost_usd": 0.3,
+    "stock": 0,
+    "cost_brl_supplier": 1.74
+  },
+  "hopi": {
+    "cost_usd": 0.0641,
+    "stock": 51008,
+    "cost_brl_supplier": 0.37
+  },
+  "hopper": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "hotline": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "howzat": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "humblebundle": {
+    "cost_usd": 0.1026,
+    "stock": 41172,
+    "cost_brl_supplier": 0.6
+  },
+  "humta": {
+    "cost_usd": 0.1154,
+    "stock": 39655,
+    "cost_brl_supplier": 0.67
+  },
+  "hungrypanda": {
+    "cost_usd": 0.03,
+    "stock": 0,
+    "cost_brl_supplier": 0.17
+  },
+  "huya": {
+    "cost_usd": 0.0641,
+    "stock": 5278977,
+    "cost_brl_supplier": 0.37
+  },
+  "icecasino": {
+    "cost_usd": 0.1026,
+    "stock": 45109,
+    "cost_brl_supplier": 0.6
+  },
+  "icicidirect": {
+    "cost_usd": 0.0769,
+    "stock": 0,
+    "cost_brl_supplier": 0.45
+  },
+  "ifood": {
+    "cost_usd": 0.1756,
+    "stock": 2090259,
+    "cost_brl_supplier": 1.02
+  },
+  "immowelt": {
+    "cost_usd": 0.1154,
+    "stock": 39900,
+    "cost_brl_supplier": 0.67
+  },
+  "immutableplay": {
+    "cost_usd": 0.2,
+    "stock": 0,
+    "cost_brl_supplier": 1.16
+  },
+  "imo": {
+    "cost_usd": 0.1516,
+    "stock": 243507,
+    "cost_brl_supplier": 0.88
+  },
+  "inboxlv": {
+    "cost_usd": 0.1026,
+    "stock": 43794,
+    "cost_brl_supplier": 0.6
+  },
+  "indeed": {
+    "cost_usd": 0.2051,
+    "stock": 9037799,
+    "cost_brl_supplier": 1.19
+  },
+  "indianoil": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "indiaplays": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "indriver": {
+    "cost_usd": 0.0769,
+    "stock": 263151,
+    "cost_brl_supplier": 0.45
+  },
+  "infinitepay": {
+    "cost_usd": 0.2327,
+    "stock": 5429188,
+    "cost_brl_supplier": 1.35
+  },
+  "ininal": {
+    "cost_usd": 0.0641,
+    "stock": 0,
+    "cost_brl_supplier": 0.37
+  },
+  "instagram": {
+    "cost_usd": 0.0915,
+    "stock": 1922059,
+    "cost_brl_supplier": 0.53
+  },
+  "iost": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "iqiyi": {
+    "cost_usd": 0.0897,
+    "stock": 748125,
+    "cost_brl_supplier": 0.52
+  },
+  "iqos": {
+    "cost_usd": 0.0897,
+    "stock": 162147,
+    "cost_brl_supplier": 0.52
+  },
+  "irctc": {
+    "cost_usd": 0.0807,
+    "stock": 67559,
+    "cost_brl_supplier": 0.47
+  },
+  "iwplay": {
+    "cost_usd": 0.2564,
+    "stock": 39655,
+    "cost_brl_supplier": 1.49
+  },
+  "jamesdelivery": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "jd": {
+    "cost_usd": 0.1026,
+    "stock": 64655,
+    "cost_brl_supplier": 0.6
+  },
+  "jeet11": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "jiomart": {
+    "cost_usd": 0.0513,
+    "stock": 41590,
+    "cost_brl_supplier": 0.3
+  },
+  "jkf": {
+    "cost_usd": 0.0641,
+    "stock": 39654,
+    "cost_brl_supplier": 0.37
+  },
+  "joymall": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "joyride": {
+    "cost_usd": 0.0385,
+    "stock": 250705,
+    "cost_brl_supplier": 0.22
+  },
+  "jspp": {
+    "cost_usd": 0.1282,
+    "stock": 0,
+    "cost_brl_supplier": 0.74
+  },
+  "jungleerummy": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "justdating": {
+    "cost_usd": 0.0897,
+    "stock": 264448,
+    "cost_brl_supplier": 0.52
+  },
+  "justdial": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "kaggle": {
+    "cost_usd": 0.0769,
+    "stock": 46624,
+    "cost_brl_supplier": 0.45
+  },
+  "kaidee": {
+    "cost_usd": 0.0641,
+    "stock": 40422,
+    "cost_brl_supplier": 0.37
+  },
+  "kaito": {
+    "cost_usd": 0.2667,
+    "stock": 4928580,
+    "cost_brl_supplier": 1.55
+  },
+  "kakaotalk": {
+    "cost_usd": 0.1167,
+    "stock": 2724466,
+    "cost_brl_supplier": 0.68
+  },
+  "kazandirio": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "keybase": {
+    "cost_usd": 0.3077,
+    "stock": 40230,
+    "cost_brl_supplier": 1.78
+  },
+  "keypay": {
+    "cost_usd": 0.1466,
+    "stock": 50094,
+    "cost_brl_supplier": 0.85
+  },
+  "kfc": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "khelraja": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "kimi": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "kisma": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "kolesakz": {
+    "cost_usd": 0.0769,
+    "stock": 64655,
+    "cost_brl_supplier": 0.45
+  },
+  "kucoinplay": {
+    "cost_usd": 0.0769,
+    "stock": 44025,
+    "cost_brl_supplier": 0.45
+  },
+  "kufarby": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "kwai": {
+    "cost_usd": 0.0385,
+    "stock": 1982861,
+    "cost_brl_supplier": 0.22
+  },
+  "lakme": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "lalamove": {
+    "cost_usd": 0.1908,
+    "stock": 4374862,
+    "cost_brl_supplier": 1.11
+  },
+  "lazada": {
+    "cost_usd": 0.0641,
+    "stock": 278477,
+    "cost_brl_supplier": 0.37
+  },
+  "lbry": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "leboncoin": {
+    "cost_usd": 0.1103,
+    "stock": 134818,
+    "cost_brl_supplier": 0.64
+  },
+  "lianxin": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "lidl": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "lightchat": {
+    "cost_usd": 0.1026,
+    "stock": 427277,
+    "cost_brl_supplier": 0.6
+  },
+  "lightningai": {
+    "cost_usd": 0.2295,
+    "stock": 8990468,
+    "cost_brl_supplier": 1.33
+  },
+  "likee": {
+    "cost_usd": 0.0641,
+    "stock": 44758,
+    "cost_brl_supplier": 0.37
+  },
+  "line": {
+    "cost_usd": 0.2308,
+    "stock": 64920,
+    "cost_brl_supplier": 1.34
+  },
+  "linkedin": {
+    "cost_usd": 0.1859,
+    "stock": 363333,
+    "cost_brl_supplier": 1.08
+  },
+  "livescore": {
+    "cost_usd": 0.1538,
+    "stock": 1199,
+    "cost_brl_supplier": 0.89
+  },
+  "livu": {
+    "cost_usd": 0.1923,
+    "stock": 439311,
+    "cost_brl_supplier": 1.12
+  },
+  "locoff": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "locogg": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "lovelocal": {
+    "cost_usd": 0.0897,
+    "stock": 530024,
+    "cost_brl_supplier": 0.52
+  },
+  "lovoo": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "luup": {
+    "cost_usd": 0.1923,
+    "stock": 1907120,
+    "cost_brl_supplier": 1.12
+  },
+  "lybrate": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "lyft": {
+    "cost_usd": 0.059,
+    "stock": 39833,
+    "cost_brl_supplier": 0.34
+  },
+  "lyka": {
+    "cost_usd": 0.0897,
+    "stock": 827400,
+    "cost_brl_supplier": 0.52
+  },
+  "magicbricks": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "magicpin": {
+    "cost_usd": 0.0769,
+    "stock": 232464,
+    "cost_brl_supplier": 0.45
+  },
+  "mantrimall": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "manus": {
+    "cost_usd": 0.278,
+    "stock": 5916442,
+    "cost_brl_supplier": 1.61
+  },
+  "maplesea": {
+    "cost_usd": 0.0641,
+    "stock": 1517160,
+    "cost_brl_supplier": 0.37
+  },
+  "marktplaats": {
+    "cost_usd": 0.1231,
+    "stock": 27773,
+    "cost_brl_supplier": 0.71
+  },
+  "match": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "mcdonalds": {
+    "cost_usd": 0.0641,
+    "stock": 77047,
+    "cost_brl_supplier": 0.37
+  },
+  "medibuddy": {
+    "cost_usd": 0.1026,
+    "stock": 463106,
+    "cost_brl_supplier": 0.6
+  },
+  "meeff": {
+    "cost_usd": 0.03,
+    "stock": 0,
+    "cost_brl_supplier": 0.17
+  },
+  "meesho": {
+    "cost_usd": 0.0641,
+    "stock": 6535040,
+    "cost_brl_supplier": 0.37
+  },
+  "meetme": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "mega": {
+    "cost_usd": 0.1026,
+    "stock": 43906,
+    "cost_brl_supplier": 0.6
+  },
+  "megapari": {
+    "cost_usd": 0.2,
+    "stock": 0,
+    "cost_brl_supplier": 1.16
+  },
+  "meliuz": {
+    "cost_usd": 0.0436,
+    "stock": 1974183,
+    "cost_brl_supplier": 0.25
+  },
+  "mercado": {
+    "cost_usd": 0.1192,
+    "stock": 1136196,
+    "cost_brl_supplier": 0.69
+  },
+  "mercari": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "meseems": {
+    "cost_usd": 0.7692,
+    "stock": 1906594,
+    "cost_brl_supplier": 4.46
+  },
+  "meta": {
+    "cost_usd": 0.0641,
+    "stock": 80661,
+    "cost_brl_supplier": 0.37
+  },
+  "metro": {
+    "cost_usd": 0.1026,
+    "stock": 42245,
+    "cost_brl_supplier": 0.6
+  },
+  "mewt": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "michat": {
+    "cost_usd": 0.2179,
+    "stock": 143956,
+    "cost_brl_supplier": 1.26
+  },
+  "microsoft": {
+    "cost_usd": 0.0513,
+    "stock": 64621,
+    "cost_brl_supplier": 0.3
+  },
+  "mobikwik": {
+    "cost_usd": 0.1154,
+    "stock": 540821,
+    "cost_brl_supplier": 0.67
+  },
+  "mobile01": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "mocospace": {
+    "cost_usd": 0.0897,
+    "stock": 211756,
+    "cost_brl_supplier": 0.52
+  },
+  "momo": {
+    "cost_usd": 0.0192,
+    "stock": 13852,
+    "cost_brl_supplier": 0.11
+  },
+  "monese": {
+    "cost_usd": 0.4282,
+    "stock": 11946,
+    "cost_brl_supplier": 2.48
+  },
+  "monoapp": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "more": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "mosgram": {
+    "cost_usd": 0.2026,
+    "stock": 9791,
+    "cost_brl_supplier": 1.18
+  },
+  "mpl": {
+    "cost_usd": 0.0769,
+    "stock": 40322,
+    "cost_brl_supplier": 0.45
+  },
+  "mrgreen": {
+    "cost_usd": 0.0769,
+    "stock": 40279,
+    "cost_brl_supplier": 0.45
+  },
+  "mrsool": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "my11circle": {
+    "cost_usd": 0.0585,
+    "stock": 47651,
+    "cost_brl_supplier": 0.34
+  },
+  "myfab11": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "myglo": {
+    "cost_usd": 0.0641,
+    "stock": 40475,
+    "cost_brl_supplier": 0.37
+  },
+  "myjar": {
+    "cost_usd": 0.0897,
+    "stock": 523450,
+    "cost_brl_supplier": 0.52
+  },
+  "mylove": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "mymusictaste": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "myntra": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "mzadqatar": {
+    "cost_usd": 0.0641,
+    "stock": 40230,
+    "cost_brl_supplier": 0.37
+  },
+  "nana": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "naver": {
+    "cost_usd": 0.0641,
+    "stock": 2780485,
+    "cost_brl_supplier": 0.37
+  },
+  "ncsoft": {
+    "cost_usd": 0.0641,
+    "stock": 6877418,
+    "cost_brl_supplier": 0.37
+  },
+  "netease": {
+    "cost_usd": 0.1282,
+    "stock": 8127,
+    "cost_brl_supplier": 0.74
+  },
+  "netflix": {
+    "cost_usd": 0.18,
+    "stock": 2207740,
+    "cost_brl_supplier": 1.04
+  },
+  "nextdoor": {
+    "cost_usd": 0.03,
+    "stock": 0,
+    "cost_brl_supplier": 0.17
+  },
+  "nhseven": {
+    "cost_usd": 0.0897,
+    "stock": 405109,
+    "cost_brl_supplier": 0.52
+  },
+  "nielsen": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "nike": {
+    "cost_usd": 0.1075,
+    "stock": 465357,
+    "cost_brl_supplier": 0.62
+  },
+  "nimses": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "njuskalo": {
+    "cost_usd": 0.2,
+    "stock": 0,
+    "cost_brl_supplier": 1.16
+  },
+  "nobroker": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "noon": {
+    "cost_usd": 0.0513,
+    "stock": 143875,
+    "cost_brl_supplier": 0.3
+  },
+  "nrjmusicawards": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "nttgame": {
+    "cost_usd": 0.2308,
+    "stock": 80425,
+    "cost_brl_supplier": 1.34
+  },
+  "nykaa": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "offerup": {
+    "cost_usd": 0.2308,
+    "stock": 40762,
+    "cost_brl_supplier": 1.34
+  },
+  "offgamers": {
+    "cost_usd": 0.1026,
+    "stock": 43234,
+    "cost_brl_supplier": 0.6
+  },
+  "okta": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "okx": {
+    "cost_usd": 0.3354,
+    "stock": 0,
+    "cost_brl_supplier": 1.95
+  },
+  "olacabs": {
+    "cost_usd": 0.1026,
+    "stock": 84126,
+    "cost_brl_supplier": 0.6
+  },
+  "oldubil": {
+    "cost_usd": 0.2603,
+    "stock": 202470,
+    "cost_brl_supplier": 1.51
+  },
+  "olx": {
+    "cost_usd": 0.1141,
+    "stock": 2057748,
+    "cost_brl_supplier": 0.66
+  },
+  "oneforma": {
+    "cost_usd": 0.2,
+    "stock": 0,
+    "cost_brl_supplier": 1.16
+  },
+  "onet": {
+    "cost_usd": 0.0761,
+    "stock": 81880,
+    "cost_brl_supplier": 0.44
+  },
+  "onlinerby": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "ontaxi": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "openai": {
+    "cost_usd": 0.11,
+    "stock": 2210074,
+    "cost_brl_supplier": 0.64
+  },
+  "openpoint": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "oraclecloud": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "oriflame": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "other": {
+    "cost_usd": 0.65,
+    "stock": 256817,
+    "cost_brl_supplier": 3.77
+  },
+  "otipy": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "otovinn": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "outlier": {
+    "cost_usd": 0.2026,
+    "stock": 8025853,
+    "cost_brl_supplier": 1.18
+  },
+  "oyo": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "ozan": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "paddypower": {
+    "cost_usd": 0.1026,
+    "stock": 39654,
+    "cost_brl_supplier": 0.6
+  },
+  "pairs": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "panelstation": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "panvel": {
+    "cost_usd": 0.2718,
+    "stock": 6950450,
+    "cost_brl_supplier": 1.58
+  },
+  "papara": {
+    "cost_usd": 0.2126,
+    "stock": 320098,
+    "cost_brl_supplier": 1.23
+  },
+  "parimatch": {
+    "cost_usd": 0.1026,
+    "stock": 484417,
+    "cost_brl_supplier": 0.6
+  },
+  "paxful": {
+    "cost_usd": 0.1026,
+    "stock": 40854,
+    "cost_brl_supplier": 0.6
+  },
+  "paycell": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "paypal": {
+    "cost_usd": 0.3163,
+    "stock": 437366,
+    "cost_brl_supplier": 1.83
+  },
+  "paysend": {
+    "cost_usd": 0.0641,
+    "stock": 39654,
+    "cost_brl_supplier": 0.37
+  },
+  "payzapp": {
+    "cost_usd": 0.5128,
+    "stock": 575,
+    "cost_brl_supplier": 2.97
+  },
+  "pelago": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "peoplecom": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "pgbonus": {
+    "cost_usd": 0.0897,
+    "stock": 2021821,
+    "cost_brl_supplier": 0.52
+  },
+  "phable": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "pharmeasy": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "picpay": {
+    "cost_usd": 0.4112,
+    "stock": 1519076,
+    "cost_brl_supplier": 2.38
+  },
+  "pixels": {
+    "cost_usd": 0.2308,
+    "stock": 417693,
+    "cost_brl_supplier": 1.34
+  },
+  "playerauctions": {
+    "cost_usd": 0.03,
+    "stock": 0,
+    "cost_brl_supplier": 0.17
+  },
+  "playerzpot": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "playship": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "pocket52": {
+    "cost_usd": 0.0526,
+    "stock": 0,
+    "cost_brl_supplier": 0.31
+  },
+  "pof": {
+    "cost_usd": 0.0551,
+    "stock": 1466687,
+    "cost_brl_supplier": 0.32
+  },
+  "poikey": {
+    "cost_usd": 0.1923,
+    "stock": 39655,
+    "cost_brl_supplier": 1.12
+  },
+  "pokec": {
+    "cost_usd": 0.0769,
+    "stock": 40422,
+    "cost_brl_supplier": 0.45
+  },
+  "pokermaster": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "poshmark": {
+    "cost_usd": 0.0641,
+    "stock": 44200,
+    "cost_brl_supplier": 0.37
+  },
+  "potato": {
+    "cost_usd": 0.1026,
+    "stock": 45039,
+    "cost_brl_supplier": 0.6
+  },
+  "powerkredite": {
+    "cost_usd": 0.1854,
+    "stock": 0,
+    "cost_brl_supplier": 1.08
+  },
+  "prajmeriz2020": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "premiumbandai": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "premiumone": {
+    "cost_usd": 0.0769,
+    "stock": 41205,
+    "cost_brl_supplier": 0.45
+  },
+  "premmia": {
+    "cost_usd": 0.2385,
+    "stock": 1865904,
+    "cost_brl_supplier": 1.38
+  },
+  "probo": {
+    "cost_usd": 0.0577,
+    "stock": 113485,
+    "cost_brl_supplier": 0.33
+  },
+  "prom": {
+    "cost_usd": 0.0641,
+    "stock": 64897,
+    "cost_brl_supplier": 0.37
+  },
+  "proton": {
+    "cost_usd": 0.0616,
+    "stock": 39775,
+    "cost_brl_supplier": 0.36
+  },
+  "protonmail": {
+    "cost_usd": 0.0769,
+    "stock": 2700950,
+    "cost_brl_supplier": 0.45
+  },
+  "pubg": {
+    "cost_usd": 0.0641,
+    "stock": 39628,
+    "cost_brl_supplier": 0.37
+  },
+  "pureplatfrom": {
+    "cost_usd": 0.0641,
+    "stock": 40279,
+    "cost_brl_supplier": 0.37
+  },
+  "pyromusic": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "q12trivia": {
+    "cost_usd": 0.0769,
+    "stock": 446150,
+    "cost_brl_supplier": 0.45
+  },
+  "qpon": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "quack": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "quikr": {
+    "cost_usd": 0.0897,
+    "stock": 40322,
+    "cost_brl_supplier": 0.52
+  },
+  "quipp": {
+    "cost_usd": 0.1154,
+    "stock": 47145,
+    "cost_brl_supplier": 0.67
+  },
+  "radquest": {
+    "cost_usd": 0.2667,
+    "stock": 2176640,
+    "cost_brl_supplier": 1.55
+  },
+  "rainmaker": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "rapido": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "rappi": {
+    "cost_usd": 0.4577,
+    "stock": 5770110,
+    "cost_brl_supplier": 2.65
+  },
+  "razer": {
+    "cost_usd": 0.0769,
+    "stock": 39227,
+    "cost_brl_supplier": 0.45
+  },
+  "realresearcher": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "redbook": {
+    "cost_usd": 0.0769,
+    "stock": 169675,
+    "cost_brl_supplier": 0.45
+  },
+  "redbubble": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "reddit": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "rediffmail": {
+    "cost_usd": 0.0641,
+    "stock": 64748,
+    "cost_brl_supplier": 0.37
+  },
+  "relicdao": {
+    "cost_usd": 0.2231,
+    "stock": 518782,
+    "cost_brl_supplier": 1.29
+  },
+  "reuse": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "revolut": {
+    "cost_usd": 0.6,
+    "stock": 0,
+    "cost_brl_supplier": 3.48
+  },
+  "ripkord": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "roblox": {
+    "cost_usd": 0.2564,
+    "stock": 53982,
+    "cost_brl_supplier": 1.49
+  },
+  "roposo": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "royalwin": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "rozetka": {
+    "cost_usd": 0.0641,
+    "stock": 54296,
+    "cost_brl_supplier": 0.37
+  },
+  "rummycircle": {
+    "cost_usd": 0.0641,
+    "stock": 270764,
+    "cost_brl_supplier": 0.37
+  },
+  "rummyculture": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "rummywealth": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "rush": {
+    "cost_usd": 0.1833,
+    "stock": 8947178,
+    "cost_brl_supplier": 1.06
+  },
+  "sahicoin": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "salams": {
+    "cost_usd": 0.2705,
+    "stock": 4846248,
+    "cost_brl_supplier": 1.57
+  },
+  "samsungshop": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "sapo": {
+    "cost_usd": 0.0859,
+    "stock": 6940275,
+    "cost_brl_supplier": 0.5
+  },
+  "seated": {
+    "cost_usd": 0.2532,
+    "stock": 8952449,
+    "cost_brl_supplier": 1.47
+  },
+  "sendinblue": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "sendwave": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "seosprint": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "serpapi": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "sheerid": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "shein": {
+    "cost_usd": 0.15,
+    "stock": 1389023,
+    "cost_brl_supplier": 0.87
+  },
+  "shellbox": {
+    "cost_usd": 0.0641,
+    "stock": 2081995,
+    "cost_brl_supplier": 0.37
+  },
+  "shopback": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "shopee": {
+    "cost_usd": 0.1,
+    "stock": 2097206,
+    "cost_brl_supplier": 0.58
+  },
+  "shpock": {
+    "cost_usd": 0.03,
+    "stock": 0,
+    "cost_brl_supplier": 0.17
+  },
+  "signal": {
+    "cost_usd": 0.0692,
+    "stock": 273013,
+    "cost_brl_supplier": 0.4
+  },
+  "sikayetvar": {
+    "cost_usd": 0.0641,
+    "stock": 80118,
+    "cost_brl_supplier": 0.37
+  },
+  "sikka": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "siply": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "sisal": {
+    "cost_usd": 0.2026,
+    "stock": 7945470,
+    "cost_brl_supplier": 1.18
+  },
+  "skelbiu": {
+    "cost_usd": 0.1603,
+    "stock": 28836,
+    "cost_brl_supplier": 0.93
+  },
+  "skout": {
+    "cost_usd": 0.1282,
+    "stock": 79350,
+    "cost_brl_supplier": 0.74
+  },
+  "skrill": {
+    "cost_usd": 0.2615,
+    "stock": 5951002,
+    "cost_brl_supplier": 1.52
+  },
+  "skybet": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "skype": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "snapchat": {
+    "cost_usd": 0.0128,
+    "stock": 2228616,
+    "cost_brl_supplier": 0.07
+  },
+  "snappfood": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "sneakerboy": {
+    "cost_usd": 0.0769,
+    "stock": 298151,
+    "cost_brl_supplier": 0.45
+  },
+  "sneakersnstuff": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "socios": {
+    "cost_usd": 0.0897,
+    "stock": 39847,
+    "cost_brl_supplier": 0.52
+  },
+  "soop": {
+    "cost_usd": 0.2667,
+    "stock": 1363759,
+    "cost_brl_supplier": 1.55
+  },
+  "sorare": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "soulapp": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "spartanpoker": {
+    "cost_usd": 0.1026,
+    "stock": 96812,
+    "cost_brl_supplier": 0.6
+  },
+  "sportgully": {
+    "cost_usd": 0.1885,
+    "stock": 40279,
+    "cost_brl_supplier": 1.09
+  },
+  "spothit": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "spotify": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "ssoidnet": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "starchatsite": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "steam": {
+    "cost_usd": 0.0128,
+    "stock": 329837,
+    "cost_brl_supplier": 0.07
+  },
+  "steemit": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "subito": {
+    "cost_usd": 0.0949,
+    "stock": 31489,
+    "cost_brl_supplier": 0.55
+  },
+  "suno": {
+    "cost_usd": 0.2614,
+    "stock": 269,
+    "cost_brl_supplier": 1.52
+  },
+  "superbet": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "supercell": {
+    "cost_usd": 0.275,
+    "stock": 50581,
+    "cost_brl_supplier": 1.59
+  },
+  "suprdaily": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "surveytime": {
+    "cost_usd": 0.0641,
+    "stock": 41099,
+    "cost_brl_supplier": 0.37
+  },
+  "swagbucks": {
+    "cost_usd": 0.0641,
+    "stock": 42134,
+    "cost_brl_supplier": 0.37
+  },
+  "swiggy": {
+    "cost_usd": 0.0547,
+    "stock": 8133724,
+    "cost_brl_supplier": 0.32
+  },
+  "switips": {
+    "cost_usd": 0.0897,
+    "stock": 43972,
+    "cost_brl_supplier": 0.52
+  },
+  "swvl": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "taksheel": {
+    "cost_usd": 0.4615,
+    "stock": 39655,
+    "cost_brl_supplier": 2.68
+  },
+  "talabat": {
+    "cost_usd": 0.0897,
+    "stock": 42687,
+    "cost_brl_supplier": 0.52
+  },
+  "tango": {
+    "cost_usd": 0.0641,
+    "stock": 275096,
+    "cost_brl_supplier": 0.37
+  },
+  "tantan": {
+    "cost_usd": 0.0641,
+    "stock": 85247,
+    "cost_brl_supplier": 0.37
+  },
+  "taobao": {
+    "cost_usd": 0.0641,
+    "stock": 60644,
+    "cost_brl_supplier": 0.37
+  },
+  "taskdealsin": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "tatacliq": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "tataneu": {
+    "cost_usd": 0.0897,
+    "stock": 4867830,
+    "cost_brl_supplier": 0.52
+  },
+  "tatneft": {
+    "cost_usd": 0.1372,
+    "stock": 39655,
+    "cost_brl_supplier": 0.8
+  },
+  "telegram": {
+    "cost_usd": 0.68,
+    "stock": 1537275,
+    "cost_brl_supplier": 3.94
+  },
+  "temu": {
+    "cost_usd": 0.2657,
+    "stock": 1385635,
+    "cost_brl_supplier": 1.54
+  },
+  "tencentqq": {
+    "cost_usd": 0.059,
+    "stock": 2172910,
+    "cost_brl_supplier": 0.34
+  },
+  "thefork": {
+    "cost_usd": 0.1282,
+    "stock": 39655,
+    "cost_brl_supplier": 0.74
+  },
+  "ticketmaster": {
+    "cost_usd": 0.06,
+    "stock": 1117337,
+    "cost_brl_supplier": 0.35
+  },
+  "tiktok": {
+    "cost_usd": 0.1134,
+    "stock": 1267793,
+    "cost_brl_supplier": 0.66
+  },
+  "timesprime": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "tinder": {
+    "cost_usd": 0.17,
+    "stock": 2135774,
+    "cost_brl_supplier": 0.99
+  },
+  "toprun": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "tosla": {
+    "cost_usd": 0.0769,
+    "stock": 40854,
+    "cost_brl_supplier": 0.45
+  },
+  "totalcoin": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "totalpass": {
+    "cost_usd": 0.0513,
+    "stock": 1515235,
+    "cost_brl_supplier": 0.3
+  },
+  "touchance": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "tradingview": {
+    "cost_usd": 0.1026,
+    "stock": 55160,
+    "cost_brl_supplier": 0.6
+  },
+  "trendyol": {
+    "cost_usd": 0.0769,
+    "stock": 95911,
+    "cost_brl_supplier": 0.45
+  },
+  "trip": {
+    "cost_usd": 0.0641,
+    "stock": 595627,
+    "cost_brl_supplier": 0.37
+  },
+  "truecaller": {
+    "cost_usd": 0.1967,
+    "stock": 51641,
+    "cost_brl_supplier": 1.14
+  },
+  "truefan": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "truthsocial": {
+    "cost_usd": 0.2833,
+    "stock": 607842,
+    "cost_brl_supplier": 1.64
+  },
+  "twelfthman": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "twilio": {
+    "cost_usd": 0.2603,
+    "stock": 1115334,
+    "cost_brl_supplier": 1.51
+  },
+  "twitch": {
+    "cost_usd": 0.0897,
+    "stock": 1450429,
+    "cost_brl_supplier": 0.52
+  },
+  "twitter": {
+    "cost_usd": 0.099,
+    "stock": 424646,
+    "cost_brl_supplier": 0.57
+  },
+  "uber": {
+    "cost_usd": 0.1603,
+    "stock": 1530836,
+    "cost_brl_supplier": 0.93
+  },
+  "ubisoft": {
+    "cost_usd": 0.2,
+    "stock": 1431185,
+    "cost_brl_supplier": 1.16
+  },
+  "uklon": {
+    "cost_usd": 0.0499,
+    "stock": 39729,
+    "cost_brl_supplier": 0.29
+  },
+  "ukrnet": {
+    "cost_usd": 0.0692,
+    "stock": 80651,
+    "cost_brl_supplier": 0.4
+  },
+  "ultragaz": {
+    "cost_usd": 0.2436,
+    "stock": 5405248,
+    "cost_brl_supplier": 1.41
+  },
+  "unacademy": {
+    "cost_usd": 0.0769,
+    "stock": 279514,
+    "cost_brl_supplier": 0.45
+  },
+  "upland": {
+    "cost_usd": 0.1282,
+    "stock": 39655,
+    "cost_brl_supplier": 0.74
+  },
+  "uploaded": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "upward": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "uu163": {
+    "cost_usd": 0.2359,
+    "stock": 5161,
+    "cost_brl_supplier": 1.37
+  },
+  "valora": {
+    "cost_usd": 0.1923,
+    "stock": 8837100,
+    "cost_brl_supplier": 1.12
+  },
+  "vedantu": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "vernyj": {
+    "cost_usd": 0.0897,
+    "stock": 40739,
+    "cost_brl_supplier": 0.52
+  },
+  "verse": {
+    "cost_usd": 0.1,
+    "stock": 39655,
+    "cost_brl_supplier": 0.58
+  },
+  "vfsglobal": {
+    "cost_usd": 0.1397,
+    "stock": 0,
+    "cost_brl_supplier": 0.81
+  },
+  "viber": {
+    "cost_usd": 0.1623,
+    "stock": 1023865,
+    "cost_brl_supplier": 0.94
+  },
+  "vinota": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "vinted": {
+    "cost_usd": 0.0641,
+    "stock": 257653,
+    "cost_brl_supplier": 0.37
+  },
+  "voi": {
+    "cost_usd": 0.1282,
+    "stock": 39655,
+    "cost_brl_supplier": 0.74
+  },
+  "voopee": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "voovmeeting": {
+    "cost_usd": 0.1,
+    "stock": 0,
+    "cost_brl_supplier": 0.58
+  },
+  "vscric": {
+    "cost_usd": 0.0641,
+    "stock": 39655,
+    "cost_brl_supplier": 0.37
+  },
+  "walmart": {
+    "cost_usd": 0.2051,
+    "stock": 1743162,
+    "cost_brl_supplier": 1.19
+  },
+  "webde": {
+    "cost_usd": 0.6231,
+    "stock": 8309352,
+    "cost_brl_supplier": 3.61
+  },
+  "webmotors": {
+    "cost_usd": 0.141,
+    "stock": 5949232,
+    "cost_brl_supplier": 0.82
+  },
+  "wechat": {
+    "cost_usd": 0.1,
+    "stock": 1421218,
+    "cost_brl_supplier": 0.58
+  },
+  "weex": {
+    "cost_usd": 0.2,
+    "stock": 0,
+    "cost_brl_supplier": 1.16
+  },
+  "weibo": {
+    "cost_usd": 0.1647,
+    "stock": 285533,
+    "cost_brl_supplier": 0.96
+  },
+  "weku": {
+    "cost_usd": 0.0897,
+    "stock": 39655,
+    "cost_brl_supplier": 0.52
+  },
+  "weplay": {
+    "cost_usd": 0.0897,
+    "stock": 0,
+    "cost_brl_supplier": 0.52
+  },
+  "weststein": {
+    "cost_usd": 0.0641,
+    "stock": 1417747,
+    "cost_brl_supplier": 0.37
+  },
+  "whatnot": {
+    "cost_usd": 0.2321,
+    "stock": 7025589,
+    "cost_brl_supplier": 1.35
+  },
+  "whatsapp": {
+    "cost_usd": 1.25,
+    "stock": 292013,
+    "cost_brl_supplier": 7.25
+  },
+  "willhaben": {
+    "cost_usd": 0.0744,
+    "stock": 8208040,
+    "cost_brl_supplier": 0.43
+  },
+  "winston": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "winzo": {
+    "cost_usd": 0.1192,
+    "stock": 1999639,
+    "cost_brl_supplier": 0.69
+  },
+  "wise": {
+    "cost_usd": 0.1282,
+    "stock": 1447839,
+    "cost_brl_supplier": 0.74
+  },
+  "wish": {
+    "cost_usd": 0.091,
+    "stock": 163832,
+    "cost_brl_supplier": 0.53
+  },
+  "wizely": {
+    "cost_usd": 0.0513,
+    "stock": 39655,
+    "cost_brl_supplier": 0.3
+  },
+  "wmaraci": {
+    "cost_usd": 0.0641,
+    "stock": 40230,
+    "cost_brl_supplier": 0.37
+  },
+  "wolt": {
+    "cost_usd": 0.0897,
+    "stock": 84744,
+    "cost_brl_supplier": 0.52
+  },
+  "wondermart": {
+    "cost_usd": 0.0342,
+    "stock": 512011,
+    "cost_brl_supplier": 0.2
+  },
+  "worldremit": {
+    "cost_usd": 0.1256,
+    "stock": 17119,
+    "cost_brl_supplier": 0.73
+  },
+  "xiaomi": {
+    "cost_usd": 0.0897,
+    "stock": 53026,
+    "cost_brl_supplier": 0.52
+  },
+  "yaay": {
+    "cost_usd": 0.0897,
+    "stock": 40230,
+    "cost_brl_supplier": 0.52
+  },
+  "yahoo": {
+    "cost_usd": 0.0385,
+    "stock": 2187079,
+    "cost_brl_supplier": 0.22
+  },
+  "yalla": {
+    "cost_usd": 0.1192,
+    "stock": 2162359,
+    "cost_brl_supplier": 0.69
+  },
+  "yango": {
+    "cost_usd": 0.0769,
+    "stock": 39655,
+    "cost_brl_supplier": 0.45
+  },
+  "yemeksepeti": {
+    "cost_usd": 0.1669,
+    "stock": 273001,
+    "cost_brl_supplier": 0.97
+  },
+  "yougotagift": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "youstar": {
+    "cost_usd": 0.1154,
+    "stock": 41941,
+    "cost_brl_supplier": 0.67
+  },
+  "yubo": {
+    "cost_usd": 0.0897,
+    "stock": 40854,
+    "cost_brl_supplier": 0.52
+  },
+  "zalo": {
+    "cost_usd": 0.0385,
+    "stock": 98586,
+    "cost_brl_supplier": 0.22
+  },
+  "zara": {
+    "cost_usd": 0.2141,
+    "stock": 8797989,
+    "cost_brl_supplier": 1.24
+  },
+  "zcity": {
+    "cost_usd": 0.0897,
+    "stock": 40230,
+    "cost_brl_supplier": 0.52
+  },
+  "zedelivery": {
+    "cost_usd": 0.0833,
+    "stock": 690694,
+    "cost_brl_supplier": 0.48
+  },
+  "zepto": {
+    "cost_usd": 0.0641,
+    "stock": 7604471,
+    "cost_brl_supplier": 0.37
+  },
+  "ziglu": {
+    "cost_usd": 0.1026,
+    "stock": 39655,
+    "cost_brl_supplier": 0.6
+  },
+  "zoho": {
+    "cost_usd": 0.0692,
+    "stock": 2204996,
+    "cost_brl_supplier": 0.4
+  },
+  "zomato": {
+    "cost_usd": 0.0769,
+    "stock": 45684,
+    "cost_brl_supplier": 0.45
+  },
+  "zupee": {
+    "cost_usd": 0.0513,
+    "stock": 45874,
+    "cost_brl_supplier": 0.3
+  },
+  "zuscoffee": {
+    "cost_usd": 0.1974,
+    "stock": 33654,
+    "cost_brl_supplier": 1.14
+  }
+}

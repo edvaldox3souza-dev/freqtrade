@@ -1,0 +1,30 @@
+services:
+  - type: web
+    name: brazil-sms-store
+    runtime: docker
+    plan: free
+    region: virginia
+    branch: brazilsms-render
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /health
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: SUPPORT_TOKEN
+        sync: false
+      - key: FIVESIM_KEY
+        sync: false
+      - key: GROQ_API_KEY
+        sync: false
+      - key: EDEN_API_KEY
+        sync: false
+      - key: ADMIN_ID
+        value: "1560345442"
+      - key: GLOBAL_MARGIN_PCT
+        value: "140"
+      - key: PRICING_MODE
+        value: auto
+      - key: SETTINGS_SEED_JSON
+        sync: false
+      - key: USERS_SEED_JSON
+        sync: false

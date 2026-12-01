@@ -1,0 +1,508 @@
+<!DOCTYPE html>
+<html lang="pt-BR" class="dark">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Brazil SmS — Loja Oficial de Números Virtuais</title>
+  
+  <!-- PWA & Meta tags -->
+  <link rel="manifest" href="/static/manifest.json">
+  <meta name="theme-color" content="#10b981">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="Brazil SmS">
+  <link rel="apple-touch-icon" href="/static/icon-192.png">
+  <link rel="icon" type="image/png" href="/static/icon-192.png">
+
+  <!-- Tailwind CSS via CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <script>
+    tailwind.config = {
+      darkMode: 'class',
+      theme: {
+        extend: {
+          colors: {
+            brand: {
+              50: '#ecfdf5',
+              100: '#d1fae5',
+              500: '#10b981',
+              600: '#059669',
+              700: '#047857',
+            },
+            dark: {
+              800: '#1e293b',
+              900: '#0f172a',
+              950: '#020617'
+            }
+          }
+        }
+      }
+    }
+  </script>
+  <style>
+    /* Estilos personalizados */
+    .glass {
+      background: rgba(15, 23, 42, 0.85);
+      backdrop-filter: blur(12px);
+      -webkit-backdrop-filter: blur(12px);
+    }
+    .custom-scroll::-webkit-scrollbar {
+      width: 6px;
+      height: 6px;
+    }
+    .custom-scroll::-webkit-scrollbar-track {
+      background: #0f172a;
+    }
+    .custom-scroll::-webkit-scrollbar-thumb {
+      background: #334155;
+      border-radius: 9999px;
+    }
+  </style>
+</head>
+<body class="bg-dark-950 text-slate-100 font-sans min-h-screen flex flex-col antialiased selection:bg-brand-500 selection:text-white">
+
+  <!-- Modal de Instalação do PWA (Pergunta para instalar o app) -->
+  <div id="installModal" class="fixed inset-0 z-50 flex items-center justify-center p-4 bg-black/80 backdrop-blur-sm hidden transition-opacity duration-300">
+    <div class="bg-dark-900 border border-slate-700/80 rounded-2xl max-w-md w-full p-6 shadow-2xl relative text-center">
+      <div class="w-16 h-16 bg-gradient-to-tr from-brand-600 to-emerald-400 rounded-2xl mx-auto flex items-center justify-center text-3xl shadow-lg shadow-brand-500/20 mb-4">
+        📱
+      </div>
+      <h3 class="text-xl font-bold text-white mb-2">Instalar o App Brazil SmS</h3>
+      <p class="text-sm text-slate-300 mb-6 leading-relaxed">
+        Instale nosso aplicativo oficial diretamente na tela inicial do seu celular ou computador para ativar números com 1 toque, sem precisar abrir o navegador!
+      </p>
+      
+      <div class="space-y-3 mb-6 text-left text-xs text-slate-400 bg-dark-950/60 p-3 rounded-xl border border-slate-800">
+        <div class="flex items-center gap-2">
+          <span class="text-brand-500 font-bold">✓</span> Acesso instantâneo e ultra rápido
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-brand-500 font-bold">✓</span> Funciona como aplicativo nativo (Android, iOS e Windows)
+        </div>
+        <div class="flex items-center gap-2">
+          <span class="text-brand-500 font-bold">✓</span> Alertas de reabastecimento de estoque em tempo real
+        </div>
+      </div>
+
+      <div class="flex gap-3">
+        <button id="btnDismissModal" class="flex-1 py-3 px-4 bg-slate-800 hover:bg-slate-700 text-slate-300 rounded-xl font-medium text-sm transition">
+          Agora Não
+        </button>
+        <button id="btnInstallApp" class="flex-1 py-3 px-4 bg-brand-500 hover:bg-brand-600 text-white rounded-xl font-bold text-sm shadow-lg shadow-brand-500/25 transition flex items-center justify-center gap-2">
+          <span>📥</span> Instalar App
+        </button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Header Superior -->
+  <header class="sticky top-0 z-40 glass border-b border-slate-800/80">
+    <div class="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between">
+      
+      <!-- Logo e Nome do Bot -->
+      <div class="flex items-center gap-3">
+        <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-brand-600 to-emerald-400 flex items-center justify-center shadow-md shadow-brand-500/20 text-xl font-black text-slate-950">
+          BS
+        </div>
+        <div>
+          <span class="font-extrabold text-lg tracking-tight text-white flex items-center gap-1.5">
+            Brazil SmS <span class="text-xs font-semibold px-2 py-0.5 rounded-full bg-brand-500/20 text-brand-400 border border-brand-500/30">Oficial</span>
+          </span>
+          <span class="text-xs text-slate-400 block -mt-0.5">@BrazilSmSOfficialBot</span>
+        </div>
+      </div>
+
+      <!-- Ações do Topo -->
+      <div class="flex items-center gap-3">
+        <!-- Botão Instalar App (Cabeçalho) -->
+        <button id="btnHeaderInstall" class="hidden sm:flex items-center gap-2 text-xs font-bold py-2 px-3.5 bg-brand-500/15 hover:bg-brand-500/25 text-brand-400 border border-brand-500/30 rounded-xl transition">
+          <span>📲</span> Instalar App
+        </button>
+        
+        <!-- Abrir Bot no Telegram -->
+        <a href="https://t.me/BrazilSmSOfficialBot" target="_blank" class="flex items-center gap-2 text-xs font-bold py-2 px-3.5 bg-sky-500 hover:bg-sky-600 text-white rounded-xl shadow-md shadow-sky-500/20 transition">
+          <span>✈️</span> <span class="hidden md:inline">Abrir no</span> Telegram
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <!-- Banner Hero -->
+  <section class="relative overflow-hidden py-12 px-4 sm:px-6 lg:px-8 border-b border-slate-800/60 bg-gradient-to-b from-dark-900 to-dark-950">
+    <div class="max-w-4xl mx-auto text-center relative z-10">
+      
+      <!-- Badge de Status -->
+      <div class="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-brand-500/10 border border-brand-500/25 text-brand-400 text-xs font-bold mb-6">
+        <span class="w-2 h-2 rounded-full bg-brand-400 animate-pulse"></span>
+        Sistema Conectado ao Vivo • Entrega Instantânea de SMS
+      </div>
+
+      <h1 class="text-3xl sm:text-5xl font-black text-white tracking-tight leading-tight mb-4">
+        Loja Oficial de <span class="text-transparent bg-clip-text bg-gradient-to-r from-brand-400 to-emerald-300">Números Virtuais</span>
+      </h1>
+      
+      <p class="text-sm sm:text-base text-slate-400 max-w-2xl mx-auto mb-8 leading-relaxed">
+        Ativações instantâneas de SMS para <b>WhatsApp (132 países)</b>, Telegram, Instagram, Google, ChatGPT, Uber e mais de 600 serviços com entrega em menos de 10 segundos.
+      </p>
+
+      <!-- Métricas Factualmente Verificadas -->
+      <div class="grid grid-cols-2 sm:grid-cols-4 gap-3 max-w-3xl mx-auto">
+        <div class="p-3.5 rounded-2xl bg-dark-900/80 border border-slate-800">
+          <div class="text-xl sm:text-2xl font-black text-brand-400" id="totalWaCount">132</div>
+          <div class="text-xs text-slate-400 font-medium mt-0.5">Países no WhatsApp</div>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-dark-900/80 border border-slate-800">
+          <div class="text-xl sm:text-2xl font-black text-brand-400" id="totalServicesCount">606</div>
+          <div class="text-xs text-slate-400 font-medium mt-0.5">Serviços no Brasil</div>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-dark-900/80 border border-slate-800">
+          <div class="text-xl sm:text-2xl font-black text-sky-400">&lt; 10s</div>
+          <div class="text-xs text-slate-400 font-medium mt-0.5">Entrega do Código</div>
+        </div>
+        <div class="p-3.5 rounded-2xl bg-dark-900/80 border border-slate-800">
+          <div class="text-xl sm:text-2xl font-black text-emerald-400">100%</div>
+          <div class="text-xs text-slate-400 font-medium mt-0.5">Estorno se não chegar</div>
+        </div>
+      </div>
+
+    </div>
+  </section>
+
+  <!-- Navegação de Abas e Busca -->
+  <main class="flex-1 max-w-7xl w-full mx-auto px-4 sm:px-6 lg:px-8 py-8">
+    
+    <!-- Barra de Controle: Abas + Campo de Busca -->
+    <div class="flex flex-col md:flex-row items-stretch md:items-center justify-between gap-4 mb-8">
+      
+      <!-- Abas de Navegação -->
+      <div class="flex items-center gap-1.5 p-1 bg-dark-900/90 rounded-2xl border border-slate-800 custom-scroll overflow-x-auto">
+        <button id="tabWa" class="tab-btn px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition flex items-center gap-2 bg-brand-500 text-white shadow-md shadow-brand-500/20 whitespace-nowrap">
+          <span>💬</span> WhatsApp Mundial (<span id="badgeWaCount">132</span>)
+        </button>
+        <button id="tabServices" class="tab-btn px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition flex items-center gap-2 text-slate-400 hover:text-white whitespace-nowrap">
+          <span>🇧🇷</span> Serviços Brasil (<span id="badgeServicesCount">606</span>)
+        </button>
+        <button id="tabHowItWorks" class="tab-btn px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition flex items-center gap-2 text-slate-400 hover:text-white whitespace-nowrap">
+          <span>✨</span> Como Funciona
+        </button>
+      </div>
+
+      <!-- Barra de Busca Instantânea -->
+      <div class="relative w-full md:w-72">
+        <input 
+          type="text" 
+          id="searchInput" 
+          placeholder="Buscar país ou serviço..." 
+          class="w-full py-2.5 pl-10 pr-4 bg-dark-900 border border-slate-800 rounded-xl text-sm text-white placeholder-slate-500 focus:outline-none focus:border-brand-500 transition"
+        >
+        <span class="absolute left-3.5 top-3 text-slate-500 text-sm">🔍</span>
+      </div>
+
+    </div>
+
+    <!-- Conteúdo da Aba 1: WhatsApp Mundial -->
+    <section id="sectionWa">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-bold text-white flex items-center gap-2">
+          <span>💬</span> WhatsApp — Lista de Países e Estoque ao Vivo
+        </h2>
+        <span class="text-xs text-slate-400 font-mono" id="waShowingCount">Carregando catálogo...</span>
+      </div>
+
+      <div id="gridWa" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        <!-- Renderizado dinamicamente via JS com dados 100% reais -->
+      </div>
+    </section>
+
+    <!-- Conteúdo da Aba 2: Serviços no Brasil -->
+    <section id="sectionServices" class="hidden">
+      <div class="flex items-center justify-between mb-4">
+        <h2 class="text-lg font-bold text-white flex items-center gap-2">
+          <span>🇧🇷</span> Serviços e Aplicativos Disponíveis no Brasil
+        </h2>
+        <span class="text-xs text-slate-400 font-mono" id="servicesShowingCount">Carregando catálogo...</span>
+      </div>
+
+      <div id="gridServices" class="grid grid-cols-1 sm:grid-cols-2 md:grid-cols-3 lg:grid-cols-4 gap-4">
+        <!-- Renderizado dinamicamente via JS com dados 100% reais -->
+      </div>
+    </section>
+
+    <!-- Conteúdo da Aba 3: Como Funciona -->
+    <section id="sectionHowItWorks" class="hidden max-w-4xl mx-auto py-6">
+      <div class="bg-dark-900 border border-slate-800 rounded-3xl p-6 sm:p-10 shadow-xl">
+        <h2 class="text-2xl font-black text-white text-center mb-8">Como Funciona o Brazil SmS</h2>
+        
+        <div class="grid grid-cols-1 md:grid-cols-3 gap-6 mb-10">
+          <div class="p-5 rounded-2xl bg-dark-950/70 border border-slate-800 text-center">
+            <div class="w-12 h-12 rounded-xl bg-brand-500/10 text-brand-400 text-2xl flex items-center justify-center mx-auto mb-3">1️⃣</div>
+            <h3 class="font-bold text-white mb-1">Escolha o Serviço</h3>
+            <p class="text-xs text-slate-400">Selecione o WhatsApp do país desejado ou qualquer um dos mais de 600 aplicativos disponíveis.</p>
+          </div>
+          <div class="p-5 rounded-2xl bg-dark-950/70 border border-slate-800 text-center">
+            <div class="w-12 h-12 rounded-xl bg-brand-500/10 text-brand-400 text-2xl flex items-center justify-center mx-auto mb-3">2️⃣</div>
+            <h3 class="font-bold text-white mb-1">Pague via PIX ou Saldo</h3>
+            <p class="text-xs text-slate-400">Aprovação imediata em 2 segundos via PushinPay, Oasyfy ou direto da sua carteira do bot.</p>
+          </div>
+          <div class="p-5 rounded-2xl bg-dark-950/70 border border-slate-800 text-center">
+            <div class="w-12 h-12 rounded-xl bg-brand-500/10 text-brand-400 text-2xl flex items-center justify-center mx-auto mb-3">3️⃣</div>
+            <h3 class="font-bold text-white mb-1">Receba o Código SMS</h3>
+            <p class="text-xs text-slate-400">O número é liberado na hora e o código de verificação chega em menos de 10 segundos no bot.</p>
+          </div>
+        </div>
+
+        <div class="border-t border-slate-800 pt-8 flex flex-col sm:flex-row items-center justify-between gap-4">
+          <div>
+            <h4 class="font-bold text-white">Garantia Incondicional de Estorno</h4>
+            <p class="text-xs text-slate-400">Se o SMS não chegar no tempo estipulado, o valor pago retorna 100% automaticamente para o seu saldo.</p>
+          </div>
+          <a href="https://t.me/BrazilSmSOfficialBot" target="_blank" class="py-3 px-6 bg-brand-500 hover:bg-brand-600 text-white font-bold rounded-xl text-sm shadow-lg shadow-brand-500/20 transition whitespace-nowrap">
+            Abrir Bot Oficial ➔
+          </a>
+        </div>
+      </div>
+    </section>
+
+  </main>
+
+  <!-- Rodapé -->
+  <footer class="border-t border-slate-800/80 bg-dark-950 py-8 px-4 text-center text-xs text-slate-500">
+    <div class="max-w-7xl mx-auto flex flex-col sm:flex-row items-center justify-between gap-4">
+      <div class="flex items-center gap-2">
+        <span class="w-2.5 h-2.5 rounded-full bg-brand-500"></span>
+        <span class="text-slate-400 font-medium">Brazil SmS — Todos os direitos reservados.</span>
+      </div>
+      <div class="flex items-center gap-6">
+        <a href="https://t.me/BrazilSmSOfficialBot" target="_blank" class="hover:text-brand-400 transition">Bot Oficial</a>
+        <a href="https://t.me/BrazilSmSSuporteBot" target="_blank" class="hover:text-brand-400 transition">Suporte 24/7</a>
+        <a href="https://t.me/BrazilSmSAlerts" target="_blank" class="hover:text-brand-400 transition">Canal de Alertas</a>
+      </div>
+    </div>
+  </footer>
+
+  <!-- Script Principal SPA & PWA -->
+  <script>
+    // Gerenciador PWA (Pergunta para instalar o app)
+    let deferredPrompt = null;
+    const installModal = document.getElementById('installModal');
+    const btnInstallApp = document.getElementById('btnInstallApp');
+    const btnDismissModal = document.getElementById('btnDismissModal');
+    const btnHeaderInstall = document.getElementById('btnHeaderInstall');
+
+    window.addEventListener('beforeinstallprompt', (e) => {
+      // Previne o prompt padrão do navegador
+      e.preventDefault();
+      deferredPrompt = e;
+      
+      // Exibe o botão de instalação no cabeçalho
+      btnHeaderInstall.classList.remove('hidden');
+
+      // Verifica se o usuário já dispensou hoje
+      const hasDismissed = localStorage.getItem('pwa_dismissed_today');
+      if (!hasDismissed) {
+        setTimeout(() => {
+          installModal.classList.remove('hidden');
+        }, 1200);
+      }
+    });
+
+    btnInstallApp.addEventListener('click', async () => {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+        const { outcome } = await deferredPrompt.userChoice;
+        console.log(`User response to the install prompt: ${outcome}`);
+        deferredPrompt = null;
+      }
+      installModal.classList.add('hidden');
+    });
+
+    btnHeaderInstall.addEventListener('click', () => {
+      if (deferredPrompt) {
+        deferredPrompt.prompt();
+      } else {
+        alert('Para instalar: clique nos 3 pontinhos do seu navegador e escolha "Instalar Aplicativo" ou "Adicionar à Tela Inicial".');
+      }
+    });
+
+    btnDismissModal.addEventListener('click', () => {
+      installModal.classList.add('hidden');
+      localStorage.setItem('pwa_dismissed_today', 'true');
+    });
+
+    // Registrar Service Worker
+    if ('serviceWorker' in navigator) {
+      window.addEventListener('load', () => {
+        navigator.serviceWorker.register('/static/sw.js')
+          .then(reg => console.log('SW registrado com sucesso:', reg.scope))
+          .catch(err => console.error('Erro ao registrar SW:', err));
+      });
+    }
+
+    // Gerenciador de Catálogo Dinâmico (100% Real)
+    let waCatalog = [];
+    let servicesCatalog = [];
+
+    async function loadCatalogData() {
+      try {
+        const [resWa, resServices] = await Promise.all([
+          fetch('/api/whatsapp'),
+          fetch('/api/services')
+        ]);
+        
+        waCatalog = await resWa.json();
+        servicesCatalog = await resServices.json();
+
+        document.getElementById('totalWaCount').innerText = waCatalog.length;
+        document.getElementById('badgeWaCount').innerText = waCatalog.length;
+        document.getElementById('totalServicesCount').innerText = servicesCatalog.length;
+        document.getElementById('badgeServicesCount').innerText = servicesCatalog.length;
+
+        renderWaGrid(waCatalog);
+        renderServicesGrid(servicesCatalog);
+      } catch (err) {
+        console.error('Erro ao carregar catálogo da API:', err);
+      }
+    }
+
+    function renderWaGrid(items) {
+      const grid = document.getElementById('gridWa');
+      document.getElementById('waShowingCount').innerText = `Exibindo ${items.length} países`;
+      grid.innerHTML = '';
+
+      if (items.length === 0) {
+        grid.innerHTML = `<div class="col-span-full py-12 text-center text-slate-500">Nenhum país encontrado com esse termo.</div>`;
+        return;
+      }
+
+      items.forEach(item => {
+        const stockFmt = item.stock >= 1000000 
+          ? (item.stock / 1000000).toFixed(1) + 'M' 
+          : item.stock >= 1000 
+            ? (item.stock / 1000).toFixed(0) + 'k' 
+            : item.stock;
+
+        const isStockOk = item.stock > 0;
+        const stockBadge = isStockOk 
+          ? `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">🟢 ${stockFmt} disp.</span>`
+          : `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">🔴 Esgotado</span>`;
+
+        const card = document.createElement('div');
+        card.className = "bg-dark-900 border border-slate-800 hover:border-brand-500/50 rounded-2xl p-4 transition duration-200 flex flex-col justify-between group shadow-sm hover:shadow-brand-500/5";
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <span class="text-3xl">${item.flag || '🌐'}</span>
+              ${stockBadge}
+            </div>
+            <h3 class="font-bold text-white group-hover:text-brand-400 transition mb-1 text-sm sm:text-base">${item.name}</h3>
+            <div class="text-xs text-slate-400 mb-4">Código WhatsApp: <code class="text-slate-300 font-mono">${item.code}</code></div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between">
+            <div>
+              <div class="text-xs text-slate-400">Preço Oficial</div>
+              <div class="text-base font-extrabold text-white">R$ ${item.cost_brl_supplier.toFixed(2)}</div>
+            </div>
+            <a href="https://t.me/BrazilSmSOfficialBot?start=wa_${item.code}" target="_blank" class="py-2 px-3.5 bg-brand-500 hover:bg-brand-600 text-white font-bold rounded-xl text-xs transition shadow-md shadow-brand-500/20">
+              Ativar ➔
+            </a>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    function renderServicesGrid(items) {
+      const grid = document.getElementById('gridServices');
+      document.getElementById('servicesShowingCount').innerText = `Exibindo ${items.length} serviços`;
+      grid.innerHTML = '';
+
+      if (items.length === 0) {
+        grid.innerHTML = `<div class="col-span-full py-12 text-center text-slate-500">Nenhum serviço encontrado com esse termo.</div>`;
+        return;
+      }
+
+      items.forEach(item => {
+        const stockFmt = item.stock >= 1000000 
+          ? (item.stock / 1000000).toFixed(1) + 'M' 
+          : item.stock >= 1000 
+            ? (item.stock / 1000).toFixed(0) + 'k' 
+            : item.stock;
+
+        const isStockOk = item.stock > 0;
+        const stockBadge = isStockOk 
+          ? `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">🟢 ${stockFmt}</span>`
+          : `<span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-rose-500/15 text-rose-400 border border-rose-500/30">🔴 Esg</span>`;
+
+        const card = document.createElement('div');
+        card.className = "bg-dark-900 border border-slate-800 hover:border-brand-500/50 rounded-2xl p-4 transition duration-200 flex flex-col justify-between group shadow-sm hover:shadow-brand-500/5";
+        card.innerHTML = `
+          <div>
+            <div class="flex items-center justify-between mb-3">
+              <span class="w-9 h-9 rounded-xl bg-slate-800 flex items-center justify-center text-lg font-bold text-brand-400">
+                ${item.icon || '📱'}
+              </span>
+              ${stockBadge}
+            </div>
+            <h3 class="font-bold text-white group-hover:text-brand-400 transition mb-1 text-sm sm:text-base">${item.name}</h3>
+            <div class="text-xs text-slate-400 mb-4">Serviço: <code class="text-slate-300 font-mono">${item.code}</code></div>
+          </div>
+
+          <div class="pt-3 border-t border-slate-800/80 flex items-center justify-between">
+            <div>
+              <div class="text-xs text-slate-400">Preço Oficial</div>
+              <div class="text-base font-extrabold text-white">R$ ${item.cost_brl_supplier.toFixed(2)}</div>
+            </div>
+            <a href="https://t.me/BrazilSmSOfficialBot?start=svc_${item.code}" target="_blank" class="py-2 px-3.5 bg-brand-500 hover:bg-brand-600 text-white font-bold rounded-xl text-xs transition shadow-md shadow-brand-500/20">
+              Ativar ➔
+            </a>
+          </div>
+        `;
+        grid.appendChild(card);
+      });
+    }
+
+    // Alternador de Abas
+    const tabWa = document.getElementById('tabWa');
+    const tabServices = document.getElementById('tabServices');
+    const tabHowItWorks = document.getElementById('tabHowItWorks');
+
+    const sectionWa = document.getElementById('sectionWa');
+    const sectionServices = document.getElementById('sectionServices');
+    const sectionHowItWorks = document.getElementById('sectionHowItWorks');
+
+    function setActiveTab(activeBtn, activeSection) {
+      [tabWa, tabServices, tabHowItWorks].forEach(btn => {
+        btn.className = "tab-btn px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition flex items-center gap-2 text-slate-400 hover:text-white whitespace-nowrap";
+      });
+      activeBtn.className = "tab-btn px-4 py-2.5 rounded-xl font-bold text-xs sm:text-sm transition flex items-center gap-2 bg-brand-500 text-white shadow-md shadow-brand-500/20 whitespace-nowrap";
+
+      [sectionWa, sectionServices, sectionHowItWorks].forEach(sec => sec.classList.add('hidden'));
+      activeSection.classList.remove('hidden');
+    }
+
+    tabWa.addEventListener('click', () => setActiveTab(tabWa, sectionWa));
+    tabServices.addEventListener('click', () => setActiveTab(tabServices, sectionServices));
+    tabHowItWorks.addEventListener('click', () => setActiveTab(tabHowItWorks, sectionHowItWorks));
+
+    // Busca Instantânea
+    const searchInput = document.getElementById('searchInput');
+    searchInput.addEventListener('input', (e) => {
+      const term = e.target.value.toLowerCase().trim();
+      
+      const filteredWa = waCatalog.filter(i => 
+        i.name.toLowerCase().includes(term) || i.code.toLowerCase().includes(term)
+      );
+      renderWaGrid(filteredWa);
+
+      const filteredServices = servicesCatalog.filter(i => 
+        i.name.toLowerCase().includes(term) || i.code.toLowerCase().includes(term)
+      );
+      renderServicesGrid(filteredServices);
+    });
+
+    // Iniciar Carregamento
+    loadCatalogData();
+  </script>
+</body>
+</html>
