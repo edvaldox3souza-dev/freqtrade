@@ -1,0 +1,83 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>{% block title %}SaaS WhatsApp AI Assistant{% endblock %}</title>
+  <!-- Tailwind CSS CDN -->
+  <script src="https://cdn.tailwindcss.com"></script>
+  <!-- HTMX CDN -->
+  <script src="https://unpkg.com/htmx.org@1.9.10"></script>
+  <style>
+    .htmx-indicator { display: none; }
+    .htmx-request .htmx-indicator { display: inline-block; }
+    .htmx-request.htmx-indicator { display: inline-block; }
+  </style>
+</head>
+<body class="bg-slate-900 text-slate-100 min-h-screen flex flex-col font-sans antialiased">
+
+  <!-- Header / Navbar -->
+  <header class="bg-slate-800/80 backdrop-blur border-b border-slate-700 sticky top-0 z-50">
+    <div class="max-w-6xl mx-auto px-4 py-3 flex items-center justify-between">
+      <div class="flex items-center space-x-3">
+        <div class="w-9 h-9 rounded-lg bg-emerald-500/20 text-emerald-400 flex items-center justify-center font-bold text-lg border border-emerald-500/30">
+          🤖
+        </div>
+        <div>
+          <a href="/dashboard" class="font-bold text-lg text-white hover:text-emerald-400 transition">MeuAssistente.ai</a>
+          <span class="hidden sm:inline-block text-xs bg-slate-700 text-slate-300 px-2 py-0.5 rounded ml-2">WhatsApp SaaS</span>
+        </div>
+      </div>
+
+      {% if user %}
+      <div class="flex items-center space-x-3">
+        {% if user.role == 'admin' %}
+        <a href="/admin" class="bg-indigo-600/30 hover:bg-indigo-600 text-indigo-300 hover:text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-indigo-500/40 transition flex items-center gap-1 shadow-sm">
+          <span>🛡️</span>
+          <span>Painel Admin</span>
+        </a>
+        {% endif %}
+        <a href="/dashboard" class="bg-slate-700/60 hover:bg-slate-700 text-slate-200 text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-slate-600 transition flex items-center gap-1">
+          <span>📱</span>
+          <span>Meu Bot</span>
+        </a>
+        <div class="text-right hidden sm:block">
+          <p class="text-xs text-slate-400">Logado como</p>
+          <p class="text-sm font-medium text-slate-200">{{ user.email }}</p>
+        </div>
+        <form method="post" action="/logout" class="inline">
+          <button type="submit" class="bg-red-900/20 hover:bg-red-800/40 text-red-300 text-xs font-semibold px-3 py-1.5 rounded-lg border border-red-700/40 transition">
+            Sair
+          </button>
+        </form>
+      </div>
+      {% endif %}
+    </div>
+  </header>
+
+  <!-- Conteúdo Principal -->
+  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-6">
+    {% block content %}{% endblock %}
+  </main>
+
+  <!-- Rodapé -->
+  <footer class="bg-slate-950 border-t border-slate-800 text-center py-4 text-xs text-slate-500">
+    <p>&copy; 2026 MeuAssistente.ai • Plataforma SaaS de Atendimento Inteligente Multi-tenant</p>
+  </footer>
+
+  <!-- Tratamento global de erros HTMX (401 redireciona, 400/403/422 exibe feedback) -->
+  <script>
+    document.body.addEventListener("htmx:beforeSwap", function (evt) {
+      const status = evt.detail.xhr.status;
+      if (status === 401) {
+        window.location.href = "/login";
+        evt.detail.shouldSwap = false;
+      } else if (status === 400 || status === 403 || status === 422) {
+        evt.detail.shouldSwap = true;
+        evt.detail.isError = false;
+      }
+    });
+  </script>
+
+</body>
+</html>

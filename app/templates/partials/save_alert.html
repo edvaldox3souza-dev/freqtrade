@@ -1,0 +1,11 @@
+{% if success %}
+<div class="mb-4 bg-emerald-500/10 border border-emerald-500/30 text-emerald-300 text-xs p-3 rounded-lg flex items-center justify-between">
+  <span class="flex items-center gap-1.5">
+    <span>✓</span> Configurações salvas e aplicadas com sucesso! Chaves criptografadas com segurança.
+  </span>
+</div>
+{% elif error %}
+<div class="mb-4 bg-red-500/10 border border-red-500/30 text-red-300 text-xs p-3 rounded-lg flex items-center justify-between">
+  <span>⚠️ {{ error }}</span>
+</div>
+{% endif %}

@@ -1,0 +1,20 @@
+line-length = 150
+target-version = "py311"
+
+[lint]
+select = ["E", "F", "W", "I", "UP", "B", "S"]
+ignore = [
+    "B008",  # FastAPI Depends() em assinaturas de funções é padrão do framework
+    "B904",  # Raise within except
+    "E501",  # Line length
+    "E712",  # Comparison to True in SQLAlchemy filter expressions
+    "S104",  # Bind to 0.0.0.0 (obrigatório para plataformas de nuvem/Altare)
+    "S311",  # Pseudo-random generators (usado para tamanho de strings não-criptográficas)
+]
+
+[lint.per-file-ignores]
+"tests/*" = ["S101", "S105", "S106"]
+"app/core/config.py" = ["S104", "S105", "S106"]
+"app/api/v1/auth.py" = ["S106"]
+"app/schemas/auth.py" = ["S105"]
+"app/telegram_bot/bot.py" = ["S105"]

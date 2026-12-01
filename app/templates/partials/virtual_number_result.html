@@ -1,0 +1,44 @@
+{% if phone %}
+<div class="bg-purple-500/10 border border-purple-500/30 rounded-xl p-3 text-xs space-y-2.5">
+  <div class="flex items-center justify-between">
+    <span class="text-purple-300 font-bold">Número Adquirido:</span>
+    <span class="font-mono text-white font-bold select-all">{{ phone }}</span>
+  </div>
+  {% if pairing_code %}
+  <div class="bg-slate-900/80 p-2 rounded text-center">
+    <p class="text-[10px] text-slate-400">Código de Pareamento WAHA:</p>
+    <p class="text-lg font-mono font-bold text-purple-400 select-all">{{ pairing_code }}</p>
+  </div>
+  {% else %}
+  <p class="text-[11px] text-slate-300">
+    Ordem <code>{{ order_id }}</code> ativa. Registre este número no app WhatsApp e clique abaixo para consultar o SMS recebido.
+  </p>
+  {% endif %}
+  {% if order_id %}
+  <div class="flex gap-2">
+    <button
+      type="button"
+      hx-get="/web/virtual-number/order/{{ order_id }}"
+      hx-target="#fivesim-sms-box"
+      class="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 font-semibold py-1.5 px-2 rounded-lg text-[11px] transition">
+      📩 Ver SMS / Status
+    </button>
+    <button
+      type="button"
+      hx-post="/web/virtual-number/order/{{ order_id }}/cancel"
+      hx-target="#fivesim-sms-box"
+      class="bg-red-500/20 hover:bg-red-500/40 border border-red-500/30 text-red-300 font-semibold py-1.5 px-2.5 rounded-lg text-[11px] transition">
+      ❌ Cancelar
+    </button>
+  </div>
+  <div id="fivesim-sms-box"></div>
+  {% endif %}
+  <p class="text-[10px] text-amber-300/80">
+    Lembrete: Este número é temporário (Beta). O WhatsApp pode suspender a linha a qualquer momento.
+  </p>
+</div>
+{% elif error %}
+<div class="bg-red-500/10 border border-red-500/30 rounded-xl p-2.5 text-center text-xs text-red-300">
+  ⚠️ {{ error }}
+</div>
+{% endif %}

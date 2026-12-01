@@ -1,0 +1,27 @@
+{% if oob_badge %}
+<span id="waha-badge" hx-swap-oob="true" class="text-xs px-2.5 py-0.5 rounded-full font-semibold {% if status == 'WORKING' %}bg-emerald-500/20 text-emerald-400{% else %}bg-slate-700 text-slate-300{% endif %}">
+  {{ status }}
+</span>
+{% endif %}
+
+{% if qr_code %}
+<div class="flex flex-col items-center justify-center p-2 bg-white rounded-xl shadow-inner inline-block mx-auto">
+  <img src="{{ qr_code }}" alt="QR Code WhatsApp" class="w-48 h-48 rounded" />
+  <p class="text-[11px] text-slate-800 font-medium mt-2">Aponte a câmera do WhatsApp para conectar</p>
+</div>
+{% elif status == 'WORKING' %}
+<div class="text-center py-4 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">
+  <p class="text-emerald-400 font-bold text-sm">✓ WhatsApp Conectado e Operando!</p>
+  <p class="text-xs text-slate-300 mt-1">Sessão ativa e respondendo mensagens.</p>
+</div>
+{% elif status == 'STOPPED' %}
+<div class="text-center py-4 text-xs text-slate-300 bg-slate-800/60 border border-slate-700 rounded-xl p-3">
+  <p class="font-semibold">Status: STOPPED</p>
+  <p class="text-[11px] text-slate-400 mt-1">Sessão desconectada. Clique em "Carregar QR Code" para conectar.</p>
+</div>
+{% else %}
+<div class="text-center py-4 text-xs text-amber-300 bg-amber-500/10 border border-amber-500/30 rounded-xl p-3">
+  <p class="font-semibold">Status: {{ status }}</p>
+  <p class="text-[11px] text-slate-400 mt-1">Aguardando resposta do servidor WAHA. Tente atualizar em alguns segundos.</p>
+</div>
+{% endif %}

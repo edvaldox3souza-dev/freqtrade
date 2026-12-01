@@ -1,0 +1,56 @@
+version: '3.8'
+
+services:
+  # ==============================================================================
+  # GATEWAY WHATSAPP (WAHA - WhatsApp HTTP API)
+  # ==============================================================================
+  waha:
+    image: devlikeapro/waha:latest
+    container_name: waha_gateway
+    restart: unless-stopped
+    ports:
+      - "3000:3000"
+    environment:
+      # Chave de segurança para a API REST do WAHA
+      - WAHA_API_KEY=waha_api_key_secret_123
+      # Segredo compartilhado HMAC-SHA512 para assinatura de webhooks
+      - WAHA_WEBHOOK_SECRET=waha_super_secret_hmac_sha512_key_xyz
+      # URL padrão do webhook para notificações da API
+      - WHATSAPP_HOOK_URL=http://backend:8000/api/v1/webhooks/waha
+      - WHATSAPP_HOOK_EVENTS=message,session.status
+      # Painel web Swagger do WAHA
+      - WAHA_DASHBOARD_ENABLED=True
+      - WAHA_DASHBOARD_USERNAME=admin
+      - WAHA_DASHBOARD_PASSWORD=admin_secret_waha
+    volumes:
+      - ./waha_data:/app/.waha
+    networks:
+      - saas_network
+
+  # ==============================================================================
+  # BACKEND SAAS MULTI-TENANT (FASTAPI + AIOGRAM BOT + HTMX)
+  # ==============================================================================
+  backend:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    container_name: saas_backend
+    restart: unless-stopped
+    ports:
+      - "8000:8000"
+    env_file:
+      - .env
+    environment:
+      - PORT=8000
+      - HOST=0.0.0.0
+      - WAHA_API_URL=http://waha:3000
+    volumes:
+      - ./app_data:/app/data
+    depends_on:
+      - waha
+    networks:
+      - saas_network
+
+networks:
+  saas_network:
+    driver: bridge

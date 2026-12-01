@@ -1,0 +1,11 @@
+{% if pairing_code %}
+<div class="bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3 text-center">
+  <p class="text-xs text-slate-300">Código de Pareamento Gerado:</p>
+  <p class="text-xl font-mono font-bold tracking-widest text-emerald-400 my-1">{{ pairing_code }}</p>
+  <p class="text-[10px] text-slate-400">Insira este código na notificação do WhatsApp no seu telefone.</p>
+</div>
+{% elif error %}
+<div class="bg-red-500/10 border border-red-500/30 rounded-xl p-2.5 text-center text-xs text-red-300">
+  ⚠️ {{ error }}
+</div>
+{% endif %}

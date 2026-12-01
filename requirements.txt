@@ -1,0 +1,36 @@
+# Core Web & API
+fastapi>=0.110.0
+uvicorn[standard]>=0.28.0
+pydantic>=2.6.0
+pydantic-settings>=2.2.0
+email-validator>=2.0.0
+python-multipart>=0.0.9
+slowapi>=0.1.9
+jinja2>=3.1.3
+
+# Banco de Dados & ORM
+SQLAlchemy>=2.0.28
+greenlet>=3.0.0
+aiosqlite>=0.20.0
+asyncpg>=0.32.0
+alembic>=1.13.1
+supabase>=2.34.0
+
+# Segurança & Autenticação
+bcrypt>=4.1.2
+pyjwt>=2.8.0
+cryptography>=42.0.5
+
+# Telegram Bot
+aiogram>=3.4.1
+
+# Clientes HTTP & Integrações
+httpx>=0.27.0
+python-dotenv>=1.0.1
+tzdata>=2026.1
+
+# Testes & Qualidade de Código
+pytest>=8.1.1
+pytest-asyncio>=0.23.6
+pytest-cov>=4.1.0
+ruff>=0.3.4

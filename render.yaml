@@ -1,26 +1,50 @@
 services:
   - type: web
-    name: freqtrade-render-quant
+    name: zapflow-ai-saas
     runtime: docker
     plan: free
+    region: virginia
+    branch: render-deploy
     dockerfilePath: ./Dockerfile
-    healthCheckPath: /api/v1/ping
+    healthCheckPath: /health
     envVars:
+      - key: ENVIRONMENT
+        value: production
+      - key: DEBUG
+        value: "False"
       - key: DATABASE_URL
+        value: sqlite+aiosqlite:///./data/data.db
+      - key: TELEGRAM_MODE
+        value: webhook
+      - key: KEEPALIVE_ENABLED
+        value: "True"
+      - key: KEEPALIVE_INTERVAL_SECONDS
+        value: "180"
+      - key: KEEPALIVE_PING_PUBLIC_URL
+        value: "True"
+      - key: BASE_PUBLIC_URL
         sync: false
-      - key: FREQTRADE__EXCHANGE__KEY
+      - key: TELEGRAM_BOT_TOKEN
         sync: false
-      - key: FREQTRADE__EXCHANGE__SECRET
+      - key: TELEGRAM_WEBHOOK_SECRET
         sync: false
-      - key: FREQTRADE__API_SERVER__PASSWORD
+      - key: ADMIN_TELEGRAM_ID
         sync: false
-      - key: FREQTRADE__API_SERVER__JWT_SECRET_KEY
+      - key: ADMIN_EMAIL
         sync: false
-      - key: FREQTRADE__API_SERVER__WS_TOKEN
+      - key: ADMIN_PASSWORD
         sync: false
-      - key: FREQTRADE__TELEGRAM__ENABLED
+      - key: JWT_SECRET
         sync: false
-      - key: FREQTRADE__TELEGRAM__TOKEN
+      - key: ENCRYPTION_KEY
         sync: false
-      - key: FREQTRADE__TELEGRAM__CHAT_ID
+      - key: WAHA_WEBHOOK_SECRET
+        sync: false
+      - key: PAYMENT_GATEWAY
+        value: pushinpay
+      - key: PUSHINPAY_TOKEN
+        sync: false
+      - key: PUSHINPAY_API_URL
+        value: https://api.pushinpay.com.br
+      - key: PUSHINPAY_WEBHOOK_SECRET
         sync: false

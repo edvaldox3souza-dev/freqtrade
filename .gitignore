@@ -4,12 +4,14 @@
 *.pem
 *.key
 secrets/
+*.session
 
-# Bancos SQLite e dados locais do Freqtrade
+# Bancos SQLite e dados locais
 *.sqlite
 *.sqlite3
 *.sqlite-*
 *.db
+*.db-*
 user_data/data/
 user_data/logs/
 user_data/backtest_results/
@@ -17,9 +19,16 @@ user_data/hyperopt_results/
 user_data/plot/
 user_data/notebooks/
 
-# Python / IDE / OS
+# Python / IDE / OS / Ferramentas locais
 __pycache__/
 *.py[cod]
 .venv/
+.pytest_cache/
+.ruff_cache/
+.coverage
+.agents/
+skills-lock.json
+deploy_package.tar.gz
+iniciar_keepalive.bat
 .DS_Store
 Thumbs.db

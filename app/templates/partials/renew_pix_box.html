@@ -1,0 +1,19 @@
+<div class="bg-slate-900/90 border border-emerald-500/30 rounded-xl p-4 space-y-3 text-xs">
+  <div class="flex items-center justify-between">
+    <span class="font-bold text-emerald-300">🧾 PIX de Renovação Gerado</span>
+    <span class="font-bold text-white">R$ {{ "%.2f"|format(amount) }}</span>
+  </div>
+  <div>
+    <p class="text-[11px] text-slate-400 mb-1">Código PIX Copia e Cola:</p>
+    <div class="bg-slate-950 border border-slate-700 rounded-lg p-2.5 font-mono text-[11px] text-emerald-300 select-all break-all">
+      {{ qr_code }}
+    </div>
+  </div>
+  <form hx-post="/web/subscription/check-pix" hx-target="#renew-pix-status" hx-disabled-elt="button" class="flex items-center justify-between gap-2">
+    <input type="hidden" name="payment_id" value="{{ payment_id }}" />
+    <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3 py-1.5 rounded-lg text-xs transition">
+      🔄 Já Paguei / Verificar
+    </button>
+    <div id="renew-pix-status" class="text-right"></div>
+  </form>
+</div>

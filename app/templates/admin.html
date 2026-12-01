@@ -1,0 +1,397 @@
+{% extends "base.html" %}
+
+{% block title %}Painel do Administrador • ZapFlow AI{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+
+  <!-- Topo: Título & Saúde Rápida -->
+  <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4 bg-slate-800/80 border border-slate-700 p-6 rounded-2xl shadow-xl backdrop-blur">
+    <div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <span class="text-2xl">🛡️</span>
+        <h1 class="text-2xl font-bold text-white">Painel Administrativo Master</h1>
+        <span class="bg-indigo-500/20 text-indigo-300 border border-indigo-500/30 text-xs px-2.5 py-0.5 rounded-full font-semibold">Superadmin</span>
+      </div>
+      <p class="text-sm text-slate-400 mt-1">Controle completo de clientes, acessos (login/senha), assistentes WAHA, pagamentos e infraestrutura.</p>
+    </div>
+
+    <div class="flex items-center gap-3 flex-wrap">
+      <span class="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg text-xs font-semibold {% if metrics.gateway_is_prod %}bg-emerald-500/10 text-emerald-400 border-emerald-500/20{% else %}bg-amber-500/10 text-amber-400 border-amber-500/20{% endif %} border">
+        <span class="w-2 h-2 rounded-full {% if metrics.gateway_is_prod %}bg-emerald-400 animate-pulse{% else %}bg-amber-400{% endif %}"></span>
+        {{ metrics.gateway_label }}
+      </span>
+      <a href="/dashboard" class="bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold px-3 py-2 rounded-lg border border-slate-600 transition flex items-center gap-1.5">
+        <span>📱</span>
+        <span>Meu Dashboard</span>
+      </a>
+    </div>
+  </div>
+
+  <!-- Cards de Métricas Principais (KPIs Reais) -->
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-4 gap-4">
+    <!-- Faturamento -->
+    <div class="bg-slate-800/60 border border-slate-700/80 p-5 rounded-xl shadow-lg">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Faturamento PIX</span>
+        <span class="text-xl">💰</span>
+      </div>
+      <div class="mt-3">
+        <p class="text-2xl font-extrabold text-white">R$ {{ "%.2f"|format(total_revenue) }}</p>
+        <p class="text-xs text-emerald-400 mt-1 font-medium">
+          Hoje: R$ {{ "%.2f"|format(metrics.revenue_today) }} • {{ total_paid_count }} pagas
+        </p>
+      </div>
+    </div>
+
+    <!-- Conversão PIX -->
+    <div class="bg-slate-800/60 border border-slate-700/80 p-5 rounded-xl shadow-lg">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Conversão & 30d</span>
+        <span class="text-xl">📈</span>
+      </div>
+      <div class="mt-3">
+        <p class="text-2xl font-extrabold text-indigo-300">{{ metrics.conversion_rate }}%</p>
+        <p class="text-xs text-slate-400 mt-1">30d: R$ {{ "%.2f"|format(metrics.revenue_30d) }} • {{ metrics.pending_count }} pend.</p>
+      </div>
+    </div>
+
+    <!-- Clientes & Assinaturas -->
+    <div class="bg-slate-800/60 border border-slate-700/80 p-5 rounded-xl shadow-lg">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Clientes & Status</span>
+        <span class="text-xl">👥</span>
+      </div>
+      <div class="mt-3">
+        <p class="text-2xl font-extrabold text-emerald-400">{{ active_subs }} <span class="text-sm text-slate-400 font-normal">/ {{ total_tenants }}</span></p>
+        <p class="text-xs text-slate-400 mt-1">{{ metrics.expired_subs }} expiradas • {{ metrics.suspended_tenants }} suspensas</p>
+      </div>
+    </div>
+
+    <!-- Infraestrutura & WAHA -->
+    <div class="bg-slate-800/60 border border-slate-700/80 p-5 rounded-xl shadow-lg">
+      <div class="flex items-center justify-between">
+        <span class="text-xs font-semibold uppercase tracking-wider text-slate-400">Infra & WhatsApp</span>
+        <span class="text-xl">🩺</span>
+      </div>
+      <div class="mt-3 space-y-1">
+        <p class="text-sm font-bold text-white">
+          Bot: <span class="text-emerald-400">{{ health.checks.telegram_bot.status }}</span> • DB: <span class="text-emerald-400">{{ health.checks.database.latency_ms }}ms</span>
+        </p>
+        <p class="text-xs text-slate-400">
+          WAHA WORKING: <span class="text-white font-semibold">{{ metrics.waha_working }}/{{ metrics.waha_total }}</span> • KeepAlive: {{ health.checks.keepalive.successful_pings }}/{{ health.checks.keepalive.total_pings }}
+        </p>
+        <div class="pt-1">
+          <button
+            type="button"
+            hx-post="/admin/infra/test"
+            hx-target="#admin-infra-test-result"
+            hx-disabled-elt="this"
+            class="text-[11px] bg-slate-700 hover:bg-slate-600 text-indigo-300 px-2.5 py-1 rounded-md border border-slate-600 transition">
+            📡 Testar WAHA &amp; PIX
+          </button>
+          <div id="admin-infra-test-result" class="mt-2"></div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- Aviso transparente sobre Login & Senhas -->
+  <div class="bg-slate-800/50 border border-slate-700/70 rounded-xl p-4 text-xs text-slate-300 flex items-start gap-3">
+    <span class="text-base">🔐</span>
+    <div>
+      <strong class="text-white">Acesso a Contas de Clientes:</strong> As senhas no banco utilizam hash criptográfico <code>bcrypt</code> (irreversível por segurança). Em <b>Gerenciar</b> de qualquer cliente você pode ver/alterar o <b>login (e-mail)</b>, <b>definir ou gerar uma nova senha</b> na hora, controlar o <b>WAHA/IA</b> ou clicar em <b>Entrar</b> para operar o painel como o cliente.
+    </div>
+  </div>
+
+  <!-- Seção 1: Gestão de Clientes / Tenants -->
+  <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-5">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div>
+        <h2 class="text-lg font-bold text-white flex items-center gap-2">
+          <span>👥</span>
+          <span>Clientes, Logins & Assinaturas</span>
+          <span class="text-xs bg-slate-700 text-slate-300 px-2.5 py-0.5 rounded-lg font-normal">{{ tenants|length }} exibidos</span>
+        </h2>
+        <p class="text-xs text-slate-400">Consulte o login web de cada tenant, entre na conta para suporte ou gerencie validade/WAHA.</p>
+      </div>
+
+      <!-- Busca de Clientes -->
+      <form method="get" action="/admin" class="flex items-center gap-2">
+        <input
+          type="text"
+          name="q"
+          value="{{ search_query }}"
+          placeholder="Buscar nome, email, @user ou ID..."
+          class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 w-56"
+        />
+        <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+          Buscar
+        </button>
+        {% if search_query %}
+        <a href="/admin" class="text-xs text-slate-400 hover:text-white px-2">Limpar</a>
+        {% endif %}
+      </form>
+    </div>
+
+    <!-- Criar Novo Cliente Manualmente -->
+    <details class="bg-slate-900/60 border border-slate-700/80 rounded-xl p-4">
+      <summary class="cursor-pointer text-xs font-semibold text-indigo-300 hover:text-indigo-200 flex items-center gap-2 select-none">
+        <span>➕ Criar Novo Cliente & Acesso Web Manualmente</span>
+      </summary>
+      <form hx-post="/admin/tenant/create" hx-target="#create-tenant-result" hx-disabled-elt="button" class="mt-4 grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-3">
+        <input type="text" name="name" required placeholder="Nome do Cliente / Empresa" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+        <input type="email" name="email" required placeholder="Login (E-mail)" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+        <input type="text" name="password" placeholder="Senha (vazio = gerar)" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+        <input type="number" name="days" value="{{ days }}" min="0" required placeholder="Dias" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+        <div class="flex gap-2">
+          <input type="text" name="telegram_id" placeholder="Telegram ID (opc.)" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white w-full" />
+          <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg whitespace-nowrap transition">
+            Criar
+          </button>
+        </div>
+      </form>
+      <div id="create-tenant-result" class="mt-3"></div>
+    </details>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm text-slate-200">
+        <thead class="text-xs uppercase bg-slate-900/60 text-slate-400 border-b border-slate-700">
+          <tr>
+            <th class="px-4 py-3">Cliente / Tenant</th>
+            <th class="px-4 py-3">Login Web (E-mail) & Telegram</th>
+            <th class="px-4 py-3">Status & WAHA</th>
+            <th class="px-4 py-3">Validade</th>
+            <th class="px-4 py-3 text-right">Ações</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-700/60" id="tenants-table-body">
+          {% for t in tenants %}
+          {% set owner_user = t.users[0] if t.users else None %}
+          <tr class="hover:bg-slate-700/30 transition">
+            <td class="px-4 py-3.5">
+              <div class="font-medium text-white">{{ t.name }}</div>
+              <div class="text-xs text-slate-400 font-mono">{{ t.id[:8] }}...</div>
+            </td>
+            <td class="px-4 py-3.5 text-xs">
+              {% if owner_user %}
+              <div class="font-mono text-indigo-300 select-all">{{ owner_user.email }}</div>
+              <div class="text-[11px] text-slate-400">Role: {{ owner_user.role }}</div>
+              {% else %}
+              <div class="text-slate-500 italic">Sem usuário web</div>
+              {% endif %}
+              {% if t.telegram_id or t.telegram_username %}
+              <div class="text-[11px] text-slate-400 font-mono mt-0.5">
+                TG: {{ t.telegram_id or '—' }} {% if t.telegram_username %}(@{{ t.telegram_username }}){% endif %}
+              </div>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3.5 space-y-1">
+              <div>
+                {% if not t.is_active %}
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-amber-500/10 text-amber-400 border border-amber-500/30">
+                  ⛔ Suspensa
+                </span>
+                {% elif t.has_active_subscription() %}
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                  🟢 Ativa
+                </span>
+                {% else %}
+                <span class="inline-flex items-center gap-1 px-2 py-0.5 rounded-full text-xs font-semibold bg-red-500/10 text-red-400 border border-red-500/30">
+                  🔴 Expirada
+                </span>
+                {% endif %}
+              </div>
+              {% if t.assistant %}
+              <div class="text-[11px] font-mono text-slate-400">
+                WAHA: <span class="{% if t.assistant.waha_status == 'WORKING' %}text-emerald-400{% else %}text-slate-300{% endif %}">{{ t.assistant.waha_status }}</span>
+              </div>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3.5 text-xs text-slate-300 font-mono">
+              {% if t.subscription_active_until %}
+              {{ t.subscription_active_until.strftime('%d/%m/%Y %H:%M') }}
+              {% else %}
+              <span class="text-slate-500">Sem assinatura</span>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3.5 text-right">
+              <div class="flex items-center justify-end gap-1.5 flex-wrap">
+                <a
+                  href="/admin/tenant/{{ t.id }}"
+                  class="bg-slate-700 hover:bg-slate-600 text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-slate-600 transition">
+                  🔧 Gerenciar
+                </a>
+                {% if owner_user %}
+                <form method="post" action="/admin/tenant/{{ t.id }}/impersonate" class="inline">
+                  <button
+                    type="submit"
+                    class="bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-emerald-500/40 transition">
+                    🔑 Entrar
+                  </button>
+                </form>
+                {% endif %}
+                <button
+                  hx-post="/admin/tenant/{{ t.id }}/extend"
+                  hx-target="#extend-alert-{{ t.id }}"
+                  hx-swap="innerHTML"
+                  hx-disabled-elt="this"
+                  class="bg-indigo-600/30 hover:bg-indigo-600 disabled:opacity-50 text-indigo-300 hover:text-white text-xs font-semibold px-2.5 py-1.5 rounded-lg border border-indigo-500/40 transition">
+                  ➕ +{{ days }}d
+                </button>
+              </div>
+              <div id="extend-alert-{{ t.id }}" class="text-xs text-emerald-400 mt-1"></div>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Seção 2: Transações Recentes PIX -->
+  <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-4">
+    <div class="flex items-center justify-between">
+      <div>
+        <h2 class="text-lg font-bold text-white flex items-center gap-2">
+          <span>🧾</span>
+          <span>Histórico de Pagamentos PIX</span>
+        </h2>
+        <p class="text-xs text-slate-400">Transações registradas e verificação sob demanda no gateway.</p>
+      </div>
+      <span class="text-xs bg-slate-700 text-slate-300 px-2.5 py-1 rounded-lg">{{ payments|length }} transações</span>
+    </div>
+
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-sm text-slate-200">
+        <thead class="text-xs uppercase bg-slate-900/60 text-slate-400 border-b border-slate-700">
+          <tr>
+            <th class="px-4 py-3">ID Transação</th>
+            <th class="px-4 py-3">Valor</th>
+            <th class="px-4 py-3">Status</th>
+            <th class="px-4 py-3">Pagador / Cliente</th>
+            <th class="px-4 py-3">Data / Hora</th>
+            <th class="px-4 py-3 text-right">Ação</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-700/60">
+          {% for p in payments %}
+          <tr class="hover:bg-slate-700/30 transition">
+            <td class="px-4 py-3 font-mono text-xs text-indigo-300">
+              {{ p.mercado_pago_id or p.external_reference }}
+            </td>
+            <td class="px-4 py-3 font-bold text-white">
+              R$ {{ "%.2f"|format(p.amount) }}
+            </td>
+            <td class="px-4 py-3">
+              {% if p.status in ['paid', 'approved'] %}
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-emerald-500/10 text-emerald-400 border border-emerald-500/30">
+                Pago (Aprovado)
+              </span>
+              {% else %}
+              <span class="inline-flex items-center gap-1 px-2.5 py-0.5 rounded-full text-xs font-semibold bg-yellow-500/10 text-yellow-400 border border-yellow-500/30">
+                {{ p.status|upper }}
+              </span>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3 text-xs text-slate-300">
+              <div>{{ p.tenant.name if p.tenant else '' }}</div>
+              <div class="text-slate-400">{{ p.payer_email or ('Telegram ID: ' ~ p.payer_telegram_id) }}</div>
+            </td>
+            <td class="px-4 py-3 text-xs text-slate-400 font-mono">
+              {{ p.created_at.strftime('%d/%m/%Y %H:%M') }}
+            </td>
+            <td class="px-4 py-3 text-right">
+              {% if p.status not in ['paid', 'approved'] and p.mercado_pago_id %}
+              <button
+                hx-post="/admin/payment/{{ p.id }}/verify"
+                hx-target="#pay-verify-{{ p.id }}"
+                hx-swap="innerHTML"
+                hx-disabled-elt="this"
+                class="bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 text-xs font-semibold px-2.5 py-1 rounded-lg border border-amber-500/30 transition">
+                🔍 Verificar PIX
+              </button>
+              <div id="pay-verify-{{ p.id }}" class="mt-1"></div>
+              {% else %}
+              <span class="text-xs text-slate-500">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+
+  <!-- Seção 3: Configurações Globais do SaaS & Webhooks -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <!-- Configuração de Preço e Assinatura -->
+    <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-4">
+      <h3 class="text-base font-bold text-white flex items-center gap-2">
+        <span>⚙️</span>
+        <span>Parâmetros de Assinatura (Persistidos no Banco)</span>
+      </h3>
+      <form hx-post="/admin/settings/save" hx-target="#settings-alert" class="space-y-4">
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Preço Mensal (R$)</label>
+          <input
+            type="number"
+            step="0.01"
+            name="price"
+            value="{{ "%.2f"|format(price) }}"
+            class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono"
+            required
+          />
+        </div>
+        <div>
+          <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Dias por Ciclo de Pagamento</label>
+          <input
+            type="number"
+            name="days"
+            value="{{ days }}"
+            class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono"
+            required
+          />
+        </div>
+        <button
+          type="submit"
+          class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs py-2.5 px-4 rounded-lg shadow-md transition">
+          Salvar Parâmetros
+        </button>
+        <div id="settings-alert" class="text-xs"></div>
+      </form>
+    </div>
+
+    <!-- Informações de Integração Webhooks -->
+    <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-4">
+      <h3 class="text-base font-bold text-white flex items-center gap-2">
+        <span>🔗</span>
+        <span>URLs de Webhook & Segurança</span>
+      </h3>
+      <div class="space-y-3 text-xs">
+        <div>
+          <p class="text-slate-400 font-semibold mb-1">Webhook PushinPay PIX (Cash-In)</p>
+          <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 font-mono text-emerald-400 select-all break-all">
+            {{ base_url }}/api/v1/webhooks/pushinpay
+          </div>
+        </div>
+
+        <div>
+          <p class="text-slate-400 font-semibold mb-1">Webhook Telegram Bot</p>
+          <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 font-mono text-indigo-300 select-all break-all">
+            {{ base_url }}/api/v1/webhooks/telegram
+          </div>
+        </div>
+
+        <div>
+          <p class="text-slate-400 font-semibold mb-1">Webhook WAHA WhatsApp</p>
+          <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 font-mono text-slate-300 select-all break-all">
+            {{ base_url }}/api/v1/webhooks/waha
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+</div>
+{% endblock %}

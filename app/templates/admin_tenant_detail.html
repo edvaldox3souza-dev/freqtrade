@@ -1,0 +1,233 @@
+{% extends "base.html" %}
+
+{% block title %}Gerenciar {{ tenant.name }} • Admin{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Cabeçalho e Navegação -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4 bg-slate-800/80 border border-slate-700 p-6 rounded-2xl shadow-xl">
+    <div>
+      <div class="flex items-center gap-2 flex-wrap">
+        <a href="/admin" class="text-xs bg-slate-700 hover:bg-slate-600 text-slate-200 px-2.5 py-1 rounded-lg transition">⬅️ Voltar</a>
+        <h1 class="text-xl sm:text-2xl font-bold text-white">{{ tenant.name }}</h1>
+        {% if not tenant.is_active %}
+        <span class="bg-amber-500/20 text-amber-300 border border-amber-500/40 text-xs px-2.5 py-0.5 rounded-full font-semibold">⛔ Suspensa</span>
+        {% elif tenant.has_active_subscription() %}
+        <span class="bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-xs px-2.5 py-0.5 rounded-full font-semibold">🟢 Assinatura Ativa</span>
+        {% else %}
+        <span class="bg-red-500/20 text-red-400 border border-red-500/40 text-xs px-2.5 py-0.5 rounded-full font-semibold">🔴 Expirada</span>
+        {% endif %}
+      </div>
+      <p class="text-xs text-slate-400 mt-2 font-mono">
+        Tenant ID: {{ tenant.id }} • Total gasto: R$ {{ "%.2f"|format(total_spent) }} ({{ paid_count }} PIX)
+      </p>
+    </div>
+
+    <div class="flex items-center gap-2 flex-wrap">
+      {% if target_user %}
+      <form method="post" action="/admin/tenant/{{ tenant.id }}/impersonate">
+        <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-3.5 py-2 rounded-lg shadow transition">
+          🔑 Entrar no Painel deste Cliente
+        </button>
+      </form>
+      {% endif %}
+      <button
+        hx-post="/admin/tenant/{{ tenant.id }}/extend"
+        hx-target="#detail-action-alert"
+        hx-swap="innerHTML"
+        class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3.5 py-2 rounded-lg transition">
+        ➕ +{{ days_cycle }} Dias
+      </button>
+      <button
+        hx-post="/admin/tenant/{{ tenant.id }}/toggle"
+        hx-target="#detail-action-alert"
+        hx-swap="innerHTML"
+        class="bg-amber-600/30 hover:bg-amber-600 text-amber-300 hover:text-white text-xs font-semibold px-3.5 py-2 rounded-lg border border-amber-500/40 transition">
+        {% if tenant.is_active %}⛔ Suspender{% else %}✅ Reativar{% endif %}
+      </button>
+      <button
+        hx-post="/admin/tenant/{{ tenant.id }}/delete"
+        hx-target="#detail-action-alert"
+        hx-confirm="Tem certeza absoluta que deseja excluir {{ tenant.name }}? Essa ação apaga usuário, assistente e pagamentos."
+        class="bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white text-xs font-semibold px-3.5 py-2 rounded-lg border border-red-500/40 transition">
+        🗑️ Excluir
+      </button>
+    </div>
+  </div>
+
+  <div id="detail-action-alert"></div>
+
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+    <!-- Card 1: Login, Senha e Credenciais de Acesso -->
+    <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-5">
+      <div>
+        <h2 class="text-base font-bold text-white flex items-center gap-2">
+          <span>🔐</span>
+          <span>Login & Senha do Usuário</span>
+        </h2>
+        <p class="text-xs text-slate-400 mt-1">
+          A senha anterior é armazenada com hash <code>bcrypt</code> (irreversível). Você pode visualizar/alterar o login (e-mail) e gerar ou definir uma nova senha imediatamente.
+        </p>
+      </div>
+
+      <!-- Alterar Login (Email) -->
+      <form hx-post="/admin/tenant/{{ tenant.id }}/update-email" hx-target="#email-update-result" class="space-y-2">
+        <label class="block text-xs font-semibold uppercase text-slate-400">E-mail de Login</label>
+        <div class="flex gap-2">
+          <input
+            type="email"
+            name="email"
+            required
+            value="{{ target_user.email if target_user else '' }}"
+            placeholder="cliente@empresa.com"
+            class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-indigo-500"
+          />
+          <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition">
+            Salvar Email
+          </button>
+        </div>
+        <div id="email-update-result"></div>
+      </form>
+
+      <!-- Redefinir / Gerar Nova Senha -->
+      <form hx-post="/admin/tenant/{{ tenant.id }}/reset-password" hx-target="#password-reset-result" class="space-y-2 pt-3 border-t border-slate-700">
+        <label class="block text-xs font-semibold uppercase text-slate-400">Definir ou Gerar Nova Senha</label>
+        <div class="flex gap-2">
+          <input
+            type="text"
+            name="new_password"
+            placeholder="Digite nova senha ou deixe vazio para gerar aleatória"
+            class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white font-mono focus:outline-none focus:border-emerald-500"
+          />
+          <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg transition whitespace-nowrap">
+            🔑 Definir / Gerar
+          </button>
+        </div>
+        <div id="password-reset-result" class="mt-2"></div>
+      </form>
+
+      <!-- Info Assinatura e Telegram -->
+      <div class="pt-3 border-t border-slate-700 text-xs text-slate-300 space-y-1.5">
+        <div><b>Telegram ID:</b> <code class="bg-slate-900 px-1.5 py-0.5 rounded">{{ tenant.telegram_id or 'N/D' }}</code> {% if tenant.telegram_username %}(@{{ tenant.telegram_username }}){% endif %}</div>
+        <div><b>Validade Atual:</b> {{ tenant.subscription_active_until.strftime('%d/%m/%Y às %H:%M') if tenant.subscription_active_until else 'Sem validade' }}</div>
+        <div><b>Criado em:</b> {{ tenant.created_at.strftime('%d/%m/%Y às %H:%M') }}</div>
+      </div>
+    </div>
+
+    <!-- Card 2: Controle do Assistente IA & Sessão WAHA -->
+    <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-5">
+      <div class="flex items-center justify-between flex-wrap gap-2">
+        <h2 class="text-base font-bold text-white flex items-center gap-2">
+          <span>🤖</span>
+          <span>Assistente IA & WhatsApp (WAHA)</span>
+        </h2>
+        {% if assistant %}
+        <span class="text-xs font-mono bg-slate-900 border border-slate-700 px-2.5 py-1 rounded-lg text-slate-300">
+          Sessão: {{ assistant.waha_session_name }} ({{ assistant.waha_status }})
+        </span>
+        {% endif %}
+      </div>
+
+      {% if assistant %}
+      <!-- Botões de Controle WAHA -->
+      <div class="flex items-center gap-2 flex-wrap bg-slate-900/60 p-3 rounded-xl border border-slate-700/70">
+        <button hx-post="/admin/tenant/{{ tenant.id }}/waha/start" hx-target="#waha-ctrl-result" class="bg-emerald-600/30 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-semibold px-3 py-1.5 rounded-lg border border-emerald-500/40 transition">
+          ▶️ Iniciar WAHA
+        </button>
+        <button hx-post="/admin/tenant/{{ tenant.id }}/waha/stop" hx-target="#waha-ctrl-result" class="bg-red-600/20 hover:bg-red-600 text-red-300 hover:text-white text-xs font-semibold px-3 py-1.5 rounded-lg border border-red-500/40 transition">
+          ⏹️ Parar WAHA
+        </button>
+        <button hx-post="/admin/tenant/{{ tenant.id }}/waha/status" hx-target="#waha-ctrl-result" class="bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-600 transition">
+          🔄 Checar Status
+        </button>
+        <div id="waha-ctrl-result" class="w-full mt-1"></div>
+      </div>
+
+      <!-- Edição Completa da IA do Cliente -->
+      <form hx-post="/admin/tenant/{{ tenant.id }}/assistant" hx-target="#assistant-admin-save" class="space-y-3 text-xs">
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-400 mb-1">Nome do Bot</label>
+            <input type="text" name="bot_name" value="{{ assistant.bot_name }}" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-white" />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Provedor LLM</label>
+            <select name="llm_provider" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-white">
+              <option value="openai" {% if assistant.llm_provider == 'openai' %}selected{% endif %}>OpenAI</option>
+              <option value="gemini" {% if assistant.llm_provider == 'gemini' %}selected{% endif %}>Google Gemini</option>
+            </select>
+          </div>
+        </div>
+
+        <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+          <div>
+            <label class="block text-slate-400 mb-1">Modelo</label>
+            <input type="text" name="llm_model" value="{{ assistant.llm_model }}" required class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-white font-mono" />
+          </div>
+          <div>
+            <label class="block text-slate-400 mb-1">Nova Chave API ({{ 'Configurada ✅' if assistant.encrypted_api_key else 'Vazia ⚠️' }})</label>
+            <input type="password" name="api_key" placeholder="Deixe vazio para manter" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-white" />
+          </div>
+        </div>
+
+        <div class="grid grid-cols-3 gap-3 items-center">
+          <label class="flex items-center gap-2 text-slate-300">
+            <input type="checkbox" name="business_hours_enabled" value="true" {% if assistant.business_hours_enabled %}checked{% endif %} />
+            Horário Comercial
+          </label>
+          <input type="text" name="business_hours_start" value="{{ assistant.business_hours_start }}" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white font-mono" />
+          <input type="text" name="business_hours_end" value="{{ assistant.business_hours_end }}" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-white font-mono" />
+        </div>
+
+        <div>
+          <label class="block text-slate-400 mb-1">Prompt de Sistema</label>
+          <textarea name="system_prompt" rows="3" class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-white">{{ assistant.system_prompt }}</textarea>
+        </div>
+
+        <div class="flex items-center justify-between">
+          <div id="assistant-admin-save"></div>
+          <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold px-4 py-2 rounded-lg transition">
+            💾 Salvar IA do Cliente
+          </button>
+        </div>
+      </form>
+      {% else %}
+      <p class="text-xs text-slate-400">Este cliente ainda não possui configuração de assistente.</p>
+      {% endif %}
+    </div>
+  </div>
+
+  <!-- Histórico de Pagamentos do Cliente -->
+  <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-3">
+    <h2 class="text-base font-bold text-white">🧾 Pagamentos deste Cliente</h2>
+    {% if payments %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-left text-xs text-slate-300">
+        <thead class="text-slate-400 uppercase bg-slate-900/60">
+          <tr>
+            <th class="px-3 py-2">Referência / Gateway</th>
+            <th class="px-3 py-2">Valor</th>
+            <th class="px-3 py-2">Status</th>
+            <th class="px-3 py-2">Data</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-700/60">
+          {% for p in payments %}
+          <tr>
+            <td class="px-3 py-2 font-mono">{{ p.mercado_pago_id or p.external_reference }}</td>
+            <td class="px-3 py-2 font-bold text-white">R$ {{ "%.2f"|format(p.amount) }}</td>
+            <td class="px-3 py-2">{{ p.status|upper }}</td>
+            <td class="px-3 py-2 font-mono">{{ p.created_at.strftime('%d/%m/%Y %H:%M') }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <p class="text-xs text-slate-500">Nenhuma transação registrada para este cliente.</p>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}

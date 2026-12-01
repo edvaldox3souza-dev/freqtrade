@@ -1,0 +1,528 @@
+{% extends "base.html" %}
+
+{% block title %}Dashboard • MeuAssistente.ai{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  {% if impersonating_admin %}
+  <!-- Banner de Modo Suporte Admin (Impersonate) -->
+  <div class="bg-indigo-600/20 border border-indigo-500/50 rounded-xl px-4 py-3 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+    <div class="text-xs text-indigo-200 flex items-center gap-2">
+      <span class="text-base">🛡️</span>
+      <span><b>Modo Suporte Admin:</b> você está operando a conta de <code class="bg-slate-900 px-1.5 py-0.5 rounded">{{ user.email }}</code></span>
+    </div>
+    <form method="post" action="/admin/impersonate/exit" class="inline">
+      <button type="submit" class="w-full sm:w-auto bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition text-center">
+        ⬅️ Voltar ao Painel Admin
+      </button>
+    </form>
+  </div>
+  {% endif %}
+
+  <!-- Banner de Boas-vindas e Status da Assinatura -->
+  <div class="bg-gradient-to-r from-slate-800 to-slate-800/80 border border-slate-700 rounded-2xl p-6 shadow-lg">
+    <div class="flex flex-col md:flex-row md:items-center justify-between gap-4">
+      <div>
+        <div class="flex items-center space-x-3">
+          <h1 class="text-xl sm:text-2xl font-bold text-white">{{ tenant.name }}</h1>
+          {% if has_subscription %}
+          <span class="bg-emerald-500/20 text-emerald-400 border border-emerald-500/40 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
+            Assinatura Ativa
+          </span>
+          {% else %}
+          <span class="bg-amber-500/20 text-amber-400 border border-amber-500/40 text-xs font-semibold px-2.5 py-1 rounded-full flex items-center gap-1.5">
+            <span class="w-2 h-2 rounded-full bg-amber-400"></span>
+            Assinatura Expirada
+          </span>
+          {% endif %}
+        </div>
+        <p class="text-xs sm:text-sm text-slate-400 mt-1">
+          Tenant ID: <code class="bg-slate-900 px-1.5 py-0.5 rounded text-slate-300">{{ tenant.id }}</code>
+        </p>
+      </div>
+
+      <div class="bg-slate-900/80 border border-slate-700/80 rounded-xl p-3 sm:px-4 text-left md:text-right">
+        <p class="text-xs text-slate-400">Validade da Assinatura</p>
+        <p class="text-sm sm:text-base font-semibold text-white">
+          {% if tenant.subscription_active_until %}
+            {{ tenant.subscription_active_until.strftime("%d/%m/%Y às %H:%M") }}
+          {% else %}
+            Nenhuma assinatura ativa
+          {% endif %}
+        </p>
+      </div>
+    </div>
+
+    {% if not has_subscription %}
+    <!-- Aviso e Renovação PIX Direta no Painel -->
+    <div class="mt-4 pt-4 border-t border-slate-700/80 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+      <p class="text-xs text-amber-300">
+        ⚠️ Sua assinatura está inativa/expirada. Para usar o WhatsApp, simulador e pareamento, renove abaixo por <b>R$ {{ "%.2f"|format(subscription_price) }}</b> ({{ subscription_days }} dias).
+      </p>
+      <button
+        type="button"
+        hx-post="/web/subscription/renew-pix"
+        hx-target="#renew-pix-container"
+        hx-disabled-elt="this"
+        class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg shadow transition whitespace-nowrap">
+        🚀 Renovar com PIX Agora
+      </button>
+    </div>
+    <div id="renew-pix-container" class="mt-3"></div>
+    {% endif %}
+  </div>
+
+  <!-- Grid Principal -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+    <!-- Coluna Esquerda: Conexão WhatsApp & Número Virtual -->
+    <div class="space-y-6 lg:col-span-1">
+      
+      <!-- Card WhatsApp Gateway (WAHA) -->
+      <div class="bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-lg">
+        <div class="flex items-center justify-between mb-4">
+          <h2 class="text-base font-bold text-white flex items-center gap-2">
+            <span>📱</span> Conexão WhatsApp
+          </h2>
+          <span id="waha-badge" class="text-xs font-semibold px-2 py-0.5 rounded 
+            {% if assistant.waha_status == 'WORKING' %}bg-emerald-500/20 text-emerald-400 border border-emerald-500/40
+            {% elif assistant.waha_status == 'SCAN_QR_CODE' %}bg-amber-500/20 text-amber-400 border border-amber-500/40
+            {% else %}bg-slate-700 text-slate-300{% endif %}">
+            {{ assistant.waha_status }}
+          </span>
+        </div>
+
+        <p class="text-xs text-slate-400 mb-4">
+          Sessão: <code class="bg-slate-900 px-1.5 py-0.5 rounded text-emerald-400">{{ assistant.waha_session_name }}</code>
+          {% if assistant.waha_phone_number %}
+          <br>Número: <span class="text-white font-medium">+{{ assistant.waha_phone_number }}</span>
+          {% endif %}
+        </p>
+
+        <!-- Botão QR Code + Controles de Sessão -->
+        <div class="space-y-3">
+          <button 
+            hx-get="/web/assistant/qr" 
+            hx-target="#qr-container" 
+            hx-indicator="#qr-spinner"
+            hx-disabled-elt="this"
+            class="w-full bg-slate-700 hover:bg-slate-600 border border-slate-600 disabled:opacity-50 text-white text-xs font-semibold py-2 px-3 rounded-lg flex items-center justify-center gap-2 transition"
+          >
+            <span>📷</span> Carregar / Atualizar QR Code
+          </button>
+
+          <div class="grid grid-cols-2 gap-2">
+            <button
+              type="button"
+              hx-get="/web/assistant/status"
+              hx-target="#qr-container"
+              hx-indicator="#qr-spinner"
+              class="bg-slate-900 hover:bg-slate-700 border border-slate-700 text-slate-200 text-[11px] font-semibold py-1.5 px-2 rounded-lg transition">
+              🔄 Atualizar Status
+            </button>
+            <button
+              type="button"
+              hx-post="/web/assistant/stop"
+              hx-target="#qr-container"
+              hx-indicator="#qr-spinner"
+              hx-confirm="Deseja desconectar a sessão atual do WhatsApp?"
+              class="bg-red-500/10 hover:bg-red-500/30 border border-red-500/30 text-red-300 text-[11px] font-semibold py-1.5 px-2 rounded-lg transition">
+              ⏹️ Desconectar
+            </button>
+          </div>
+          
+          <div id="qr-spinner" class="htmx-indicator text-center text-xs text-emerald-400 py-1">
+            Conectando ao gateway WAHA...
+          </div>
+
+          <div id="qr-container" class="text-center py-2 min-h-[140px] flex items-center justify-center bg-slate-900/60 rounded-xl border border-dashed border-slate-700">
+            <p class="text-xs text-slate-500">Clique acima para exibir o QR Code de pareamento</p>
+          </div>
+        </div>
+
+        <!-- Formulário Pairing Code (Conexão via Código sem Câmera) -->
+        <div class="mt-5 pt-4 border-t border-slate-700">
+          <h3 class="text-xs font-semibold uppercase tracking-wider text-slate-300 mb-2 flex items-center gap-1.5">
+            <span>🔢</span> Conectar via Pairing Code (Sem Câmera)
+          </h3>
+          <p class="text-[11px] text-slate-400 mb-3">
+            Gera um código de 8 dígitos para você inserir em <i>Aparelhos Conectados &gt; Conectar com número de telefone</i> no WhatsApp.
+          </p>
+
+          <form hx-post="/web/assistant/pairing-code" hx-target="#pairing-result" class="space-y-2">
+            <input 
+              type="text" 
+              name="phone_number" 
+              required 
+              placeholder="Ex: 5511999998888 (com DDI)" 
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+            />
+            <button 
+              type="submit" 
+              hx-disabled-elt="this"
+              class="w-full bg-emerald-600/80 hover:bg-emerald-600 disabled:opacity-50 text-white font-semibold py-1.5 px-3 rounded-lg text-xs transition"
+            >
+              Solicitar Código de Pareamento
+            </button>
+          </form>
+
+          <div id="pairing-result" class="mt-3"></div>
+        </div>
+      </div>
+
+      <!-- Card Número Virtual 5sim (Opcional - BETA) -->
+      <div class="bg-slate-800 border border-slate-700 rounded-2xl p-5 shadow-lg relative overflow-hidden">
+        <div class="flex items-center justify-between mb-2">
+          <h2 class="text-base font-bold text-white flex items-center gap-2">
+            <span>🌐</span> Número Virtual (5sim)
+          </h2>
+          <span class="bg-purple-500/20 text-purple-300 border border-purple-500/30 text-[10px] font-bold px-2 py-0.5 rounded uppercase">
+            Beta Opcional
+          </span>
+        </div>
+
+        <!-- AVISO EXPLÍCITO DE RISCO -->
+        <div class="bg-amber-500/10 border border-amber-500/30 rounded-xl p-3 my-3 text-xs text-amber-200">
+          <p class="font-bold flex items-center gap-1 text-amber-300 mb-1">
+            <span>⚠️</span> AVISO CRÍTICO DE RISCO DE BANIMENTO
+          </p>
+          <p class="text-[11px] leading-relaxed text-amber-200/90">
+            Números virtuais temporários são providos por terceiros (5sim.net) e possuem <b>elevado risco de bloqueio sumário</b> pela Meta/WhatsApp. Utilize preferencialmente o seu próprio chip ou eSIM para operações críticas.
+          </p>
+        </div>
+
+        <form hx-post="/web/virtual-number/buy" hx-target="#virtual-number-result" class="space-y-3">
+          <div class="grid grid-cols-2 gap-2">
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">País</label>
+              <select
+                name="country"
+                onchange="const op=document.getElementById('fivesim-op'); const isBr=this.value==='brazil'; Array.from(op.options).forEach(o=>{if(o.value!=='any'){o.hidden=!isBr;}}); if(!isBr) op.value='any';"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+                <option value="brazil" selected>Brasil (+55)</option>
+                <option value="usa">Estados Unidos (+1)</option>
+                <option value="england">Reino Unido (+44)</option>
+              </select>
+            </div>
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Operadora</label>
+              <select id="fivesim-op" name="operator" class="w-full bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+                <option value="any" selected>Qualquer operadora</option>
+                <option value="claro">Claro</option>
+                <option value="tim">TIM</option>
+                <option value="vivo">Vivo</option>
+              </select>
+            </div>
+          </div>
+
+          <div class="flex items-start space-x-2 pt-1">
+            <input 
+              type="checkbox" 
+              id="confirm_risk" 
+              name="confirm_risk" 
+              value="true" 
+              required 
+              class="mt-1 rounded bg-slate-900 border-slate-700 text-emerald-500 focus:ring-0"
+            />
+            <label for="confirm_risk" class="text-[11px] text-slate-300 leading-tight">
+              Estou ciente e aceito os riscos de banimento pelo WhatsApp ao utilizar número virtual temporário.
+            </label>
+          </div>
+
+          <button 
+            type="submit" 
+            hx-disabled-elt="this"
+            class="w-full bg-purple-600 hover:bg-purple-500 disabled:opacity-50 text-white font-semibold py-2 px-3 rounded-lg text-xs transition"
+          >
+            Adquirir Número &amp; Conectar
+          </button>
+        </form>
+
+        <div id="virtual-number-result" class="mt-3">
+          {% if assistant.virtual_number_order_id %}
+          <div class="bg-slate-900/70 border border-slate-700 rounded-xl p-3 text-xs space-y-2">
+            <div class="flex items-center justify-between text-slate-300">
+              <span>Última Ordem 5sim:</span>
+              <code class="text-purple-300">{{ assistant.virtual_number_order_id }}</code>
+            </div>
+            <div class="flex gap-2">
+              <button type="button" hx-get="/web/virtual-number/order/{{ assistant.virtual_number_order_id }}" hx-target="#fivesim-sms-saved" class="flex-1 bg-slate-800 hover:bg-slate-700 border border-slate-600 text-slate-200 py-1 px-2 rounded text-[11px]">📩 Ver SMS</button>
+              <button type="button" hx-post="/web/virtual-number/order/{{ assistant.virtual_number_order_id }}/cancel" hx-target="#fivesim-sms-saved" class="bg-red-500/20 hover:bg-red-500/40 text-red-300 py-1 px-2 rounded text-[11px]">❌ Cancelar</button>
+            </div>
+            <div id="fivesim-sms-saved"></div>
+          </div>
+          {% endif %}
+        </div>
+      </div>
+
+    </div>
+
+    <!-- Coluna Direita: Configuração do Assistente de IA -->
+    <div class="lg:col-span-2">
+      <div class="bg-slate-800 border border-slate-700 rounded-2xl p-6 shadow-lg">
+        <div class="flex items-center justify-between mb-4 pb-3 border-b border-slate-700">
+          <div>
+            <h2 class="text-lg font-bold text-white flex items-center gap-2">
+              <span>🧠</span> Cérebro do Assistente de IA
+            </h2>
+            <p class="text-xs text-slate-400 mt-0.5">Personalize o tom, as regras de negócio e as credenciais do seu robô</p>
+          </div>
+          <span class="text-xs text-slate-400">
+            Atualizado em: {{ assistant.updated_at.strftime("%d/%m %H:%M") }}
+          </span>
+        </div>
+
+        <div id="save-alert"></div>
+
+        <form hx-post="/web/assistant/save" hx-target="#save-alert" class="space-y-5">
+          
+          <!-- Nome do Bot e Provedor -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold uppercase text-slate-300 mb-1">Nome do Assistente</label>
+              <input 
+                type="text" 
+                name="bot_name" 
+                value="{{ assistant.bot_name }}" 
+                required 
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              />
+            </div>
+            <div>
+              <label class="block text-xs font-semibold uppercase text-slate-300 mb-1">Provedor de LLM</label>
+              <select
+                id="llm-provider-select"
+                name="llm_provider"
+                onchange="const m=document.getElementById('llm-model-input'); if(this.value==='gemini' && m.value.startsWith('gpt')){m.value='gemini-1.5-flash';} else if(this.value==='openai' && m.value.startsWith('gemini')){m.value='gpt-4o-mini';}"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500">
+                <option value="openai" {% if assistant.llm_provider == 'openai' %}selected{% endif %}>OpenAI (ChatGPT)</option>
+                <option value="gemini" {% if assistant.llm_provider == 'gemini' %}selected{% endif %}>Google Gemini</option>
+              </select>
+            </div>
+          </div>
+
+          <!-- Modelo e Chave de API -->
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-xs font-semibold uppercase text-slate-300 mb-1">Modelo de IA</label>
+              <input
+                id="llm-model-input"
+                type="text"
+                name="llm_model"
+                list="llm-models-list"
+                required
+                value="{{ assistant.llm_model }}"
+                placeholder="gpt-4o-mini ou gemini-1.5-flash"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              />
+              <datalist id="llm-models-list">
+                <option value="gpt-4o-mini"></option>
+                <option value="gpt-4o"></option>
+                <option value="gemini-1.5-flash"></option>
+                <option value="gemini-2.0-flash"></option>
+              </datalist>
+            </div>
+            <div>
+              <label class="block text-xs font-semibold uppercase text-slate-300 mb-1">
+                Chave de API (Criptografada com Fernet)
+              </label>
+              <input 
+                type="password" 
+                name="api_key" 
+                placeholder="{% if assistant.encrypted_api_key %}•••••••••••••••• (Já configurada){% else %}Insira sua OpenAI ou Gemini API Key{% endif %}" 
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-sm text-white focus:outline-none focus:border-emerald-500"
+              />
+              <p class="text-[11px] text-slate-400 mt-1">
+                {% if assistant.encrypted_api_key %}
+                <span class="text-emerald-400 font-medium">✓ Chave salva e criptografada com segurança.</span> Deixe em branco para mantê-la.
+                {% else %}
+                <span class="text-amber-400 font-medium">⚠ Nenhuma chave configurada.</span>
+                {% endif %}
+              </p>
+            </div>
+          </div>
+
+          <!-- Prompt do Sistema -->
+          <div>
+            <label class="block text-xs font-semibold uppercase text-slate-300 mb-1">
+              Prompt do Sistema (Instruções da IA)
+            </label>
+            <textarea 
+              name="system_prompt" 
+              rows="6" 
+              required 
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg p-3 text-sm text-white focus:outline-none focus:border-emerald-500 leading-relaxed font-mono text-xs"
+            >{{ assistant.system_prompt }}</textarea>
+            <p class="text-[11px] text-slate-400 mt-1">
+              Dica: Defina a identidade, as regras de atendimento, políticas de preço e links de contato da sua empresa.
+            </p>
+          </div>
+
+          <!-- Temperatura & Criatividade -->
+          <div>
+            <div class="flex justify-between items-center mb-1">
+              <label class="text-xs font-semibold uppercase text-slate-300">Temperatura (Criatividade): <span id="temp-val">{{ assistant.temperature }}</span></label>
+            </div>
+            <input 
+              type="range" 
+              name="temperature" 
+              min="0" 
+              max="2.0" 
+              step="0.1" 
+              value="{{ assistant.temperature }}" 
+              oninput="document.getElementById('temp-val').innerText = this.value"
+              class="w-full accent-emerald-500"
+            />
+          </div>
+
+          <!-- Horários de Atendimento Comercial -->
+          <div class="bg-slate-900/60 border border-slate-700 rounded-xl p-4 space-y-4">
+            <div class="flex items-center justify-between">
+              <div>
+                <h3 class="text-xs font-bold uppercase tracking-wider text-slate-200">Horário de Atendimento Comercial</h3>
+                <p class="text-[11px] text-slate-400">Ativa mensagem automática de ausência fora do expediente</p>
+              </div>
+              <label class="relative inline-flex items-center cursor-pointer">
+                <input 
+                  type="checkbox" 
+                  name="business_hours_enabled" 
+                  value="true" 
+                  {% if assistant.business_hours_enabled %}checked{% endif %} 
+                  class="sr-only peer"
+                />
+                <div class="w-11 h-6 bg-slate-700 peer-focus:outline-none rounded-full peer peer-checked:after:translate-x-full peer-checked:after:border-white after:content-[''] after:absolute after:top-[2px] after:left-[2px] after:bg-white after:border-gray-300 after:border after:rounded-full after:h-5 after:w-5 after:transition-all peer-checked:bg-emerald-600"></div>
+              </label>
+            </div>
+
+            <div class="grid grid-cols-2 gap-4">
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Início do Expediente</label>
+                <input 
+                  type="text" 
+                  name="business_hours_start" 
+                  value="{{ assistant.business_hours_start }}" 
+                  placeholder="08:00"
+                  pattern="^([01]\d|2[0-3]):[0-5]\d$"
+                  title="Formato HH:MM (ex: 08:00)"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] text-slate-400 mb-1">Fim do Expediente</label>
+                <input 
+                  type="text" 
+                  name="business_hours_end" 
+                  value="{{ assistant.business_hours_end }}" 
+                  placeholder="18:00"
+                  pattern="^([01]\d|2[0-3]):[0-5]\d$"
+                  title="Formato HH:MM (ex: 18:00)"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white"
+                />
+              </div>
+            </div>
+
+            <div>
+              <label class="block text-[11px] text-slate-400 mb-1">Mensagem Fora do Expediente</label>
+              <textarea 
+                name="out_of_hours_message" 
+                rows="2" 
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg p-2.5 text-xs text-white focus:outline-none focus:border-emerald-500"
+              >{{ assistant.out_of_hours_message }}</textarea>
+            </div>
+          </div>
+
+          <!-- Botão de Salvar com Loading Indicator -->
+          <div class="flex items-center justify-between pt-2">
+            <span id="save-indicator" class="htmx-indicator text-xs text-emerald-400 font-medium">
+              Salvando e criptografando credenciais...
+            </span>
+            <button 
+              type="submit" 
+              hx-disabled-elt="this"
+              hx-indicator="#save-indicator"
+              class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold py-2.5 px-6 rounded-lg shadow-lg shadow-emerald-900/30 text-sm transition"
+            >
+              💾 Salvar Configurações
+            </button>
+          </div>
+        </form>
+      </div>
+
+      <!-- Card Simulador Sandbox de IA (Teste Instantâneo) -->
+      <div class="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-6 shadow-xl backdrop-blur-sm">
+        <div class="flex items-center justify-between mb-3 border-b border-slate-700/60 pb-3">
+          <div class="flex items-center gap-2">
+            <span class="text-xl">🧪</span>
+            <div>
+              <h2 class="text-sm font-semibold text-white">Simulador do Assistente (Sandbox)</h2>
+              <p class="text-[11px] text-slate-400">Teste as respostas da sua IA em tempo real antes de enviar no WhatsApp</p>
+            </div>
+          </div>
+          <span class="text-[10px] bg-emerald-500/10 text-emerald-400 border border-emerald-500/20 px-2 py-0.5 rounded-full font-medium">
+            Live Preview
+          </span>
+        </div>
+
+        <!-- Área de Conversa do Simulador -->
+        <div id="simulator-chat-box" class="min-h-[120px] max-h-[300px] overflow-y-auto bg-slate-900/80 rounded-xl p-4 border border-slate-700/50 mb-3 space-y-2">
+          <div id="sim-placeholder" class="text-center py-4">
+            <span class="text-2xl">💬</span>
+            <p class="text-xs text-slate-400 mt-1">Envie uma mensagem abaixo para simular uma conversa com seu robô.</p>
+            <p class="text-[10px] text-slate-500">Usa o prompt e a chave de API salvos acima.</p>
+          </div>
+        </div>
+
+        <!-- Formulário do Simulador -->
+        <form 
+          hx-post="/web/assistant/test-prompt" 
+          hx-target="#simulator-chat-box" 
+          hx-swap="beforeend"
+          hx-indicator="#simulator-indicator"
+          hx-on::after-request="if(event.detail.successful){ this.reset(); const ph=document.getElementById('sim-placeholder'); if(ph) ph.remove(); const box=document.getElementById('simulator-chat-box'); box.scrollTop=box.scrollHeight; }"
+          class="flex gap-2"
+        >
+          <input 
+            type="text" 
+            name="test_message" 
+            required
+            placeholder="Ex: Olá, quais serviços vocês oferecem?" 
+            class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3.5 py-2 text-xs text-white focus:outline-none focus:border-emerald-500"
+          />
+          <button 
+            type="submit" 
+            hx-disabled-elt="this"
+            class="bg-emerald-600 hover:bg-emerald-500 disabled:opacity-50 text-white font-semibold px-4 py-2 rounded-lg text-xs transition flex items-center gap-1.5"
+          >
+            <span>Enviar</span>
+            <span>➤</span>
+          </button>
+        </form>
+        <div id="simulator-indicator" class="htmx-indicator text-left text-[11px] text-emerald-400 mt-1.5 flex items-center gap-1">
+          <span class="animate-pulse">●</span> IA digitando resposta...
+        </div>
+      </div>
+
+      <!-- Card Alterar Minha Senha -->
+      <div class="bg-slate-800/80 border border-slate-700/80 rounded-2xl p-6 shadow-xl mt-6">
+        <h2 class="text-sm font-semibold text-white mb-1 flex items-center gap-2">
+          <span>🔐</span> Alterar Minha Senha de Acesso
+        </h2>
+        <p class="text-[11px] text-slate-400 mb-4">Recomendado após o primeiro acesso com senha provisória.</p>
+        <form hx-post="/web/account/change-password" hx-target="#change-pw-alert" hx-on::after-request="if(event.detail.successful) this.reset();" class="grid grid-cols-1 sm:grid-cols-3 gap-3">
+          <input type="password" name="current_password" required placeholder="Senha atual" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+          <input type="password" name="new_password" required minlength="6" placeholder="Nova senha (mín. 6)" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+          <div class="flex gap-2">
+            <input type="password" name="confirm_password" required minlength="6" placeholder="Confirmar nova senha" class="flex-1 bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
+            <button type="submit" class="bg-slate-700 hover:bg-slate-600 text-white font-semibold px-3 py-2 rounded-lg text-xs transition whitespace-nowrap">Salvar</button>
+          </div>
+        </form>
+        <div id="change-pw-alert" class="mt-2"></div>
+      </div>
+    </div>
+
+  </div>
+
+</div>
+{% endblock %}

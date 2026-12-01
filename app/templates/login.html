@@ -1,0 +1,64 @@
+{% extends "base.html" %}
+
+{% block title %}Login • MeuAssistente.ai{% endblock %}
+
+{% block content %}
+<div class="flex items-center justify-center min-h-[75vh]">
+  <div class="w-full max-w-md bg-slate-800 border border-slate-700 rounded-2xl p-6 sm:p-8 shadow-xl">
+    <div class="text-center mb-6">
+      <div class="w-12 h-12 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-400 text-2xl flex items-center justify-center mx-auto mb-3">
+        🔐
+      </div>
+      <h1 class="text-2xl font-bold text-white">Acessar Painel do Cliente</h1>
+      <p class="text-sm text-slate-400 mt-1">Insira as credenciais recebidas após o pagamento da assinatura</p>
+    </div>
+
+    {% if error %}
+    <div class="mb-4 bg-red-500/10 border border-red-500/30 text-red-300 text-sm p-3 rounded-lg flex items-center space-x-2">
+      <span>⚠️</span>
+      <span>{{ error }}</span>
+    </div>
+    {% endif %}
+
+    <form action="/login" method="POST" class="space-y-4">
+      <div>
+        <label for="email" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">E-mail</label>
+        <input 
+          type="email" 
+          id="email" 
+          name="email" 
+          required 
+          placeholder="seu@email.com" 
+          class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+        />
+      </div>
+
+      <div>
+        <label for="password" class="block text-xs font-semibold uppercase tracking-wider text-slate-300 mb-1">Senha</label>
+        <input 
+          type="password" 
+          id="password" 
+          name="password" 
+          required 
+          placeholder="••••••••" 
+          class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2.5 text-sm text-white focus:outline-none focus:border-emerald-500 focus:ring-1 focus:ring-emerald-500"
+        />
+      </div>
+
+      <button 
+        type="submit" 
+        class="w-full bg-emerald-600 hover:bg-emerald-500 text-white font-semibold py-2.5 px-4 rounded-lg shadow-lg shadow-emerald-900/30 transition duration-150 text-sm mt-2"
+      >
+        Entrar no Painel
+      </button>
+    </form>
+
+    <div class="mt-6 pt-6 border-t border-slate-700/60 text-center text-xs text-slate-400">
+      <p>Ainda não tem uma assinatura ativa?</p>
+      <p class="mt-1">
+        Inicie uma conversa com nosso <span class="text-emerald-400 font-semibold">Bot do Telegram</span> e digite <code>/start</code> para assinar via PIX!
+      </p>
+    </div>
+  </div>
+</div>
+{% endblock %}

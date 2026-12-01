@@ -1,0 +1,20 @@
+<div class="space-y-3 pt-2">
+  <!-- Mensagem do Usuário (Direita) -->
+  <div class="flex justify-end">
+    <div class="max-w-[85%] bg-emerald-600/30 border border-emerald-500/30 text-emerald-100 text-xs rounded-2xl rounded-tr-none px-3.5 py-2.5 shadow-sm">
+      <div class="text-[10px] text-emerald-400 font-medium mb-1">Você</div>
+      <p class="whitespace-pre-wrap leading-relaxed">{{ user_message }}</p>
+    </div>
+  </div>
+
+  <!-- Resposta da IA (Esquerda) -->
+  <div class="flex justify-start">
+    <div class="max-w-[85%] {% if is_error %}bg-red-500/10 border-red-500/30 text-red-200{% else %}bg-slate-800/90 border-slate-700 text-slate-200{% endif %} border text-xs rounded-2xl rounded-tl-none px-3.5 py-2.5 shadow-sm">
+      <div class="flex items-center gap-1.5 text-[10px] {% if is_error %}text-red-400{% else %}text-emerald-400{% endif %} font-semibold mb-1">
+        <span>🤖</span>
+        <span>Assistente IA (Simulador)</span>
+      </div>
+      <p class="whitespace-pre-wrap leading-relaxed">{{ ai_reply }}</p>
+    </div>
+  </div>
+</div>
