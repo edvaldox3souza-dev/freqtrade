@@ -4,7 +4,7 @@ services:
     runtime: docker
     plan: free
     region: virginia
-    branch: render-deploy
+    branch: zapflow-render
     dockerfilePath: ./Dockerfile
     healthCheckPath: /health
     envVars:
