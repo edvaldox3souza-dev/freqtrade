@@ -2,6 +2,8 @@ import sys
 import os
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import asyncio
+import html
+import io
 import logging
 import sqlite3
 import json
@@ -13,6 +15,7 @@ import time
 from datetime import datetime
 from typing import Dict, Any, List, Optional
 import httpx
+import qrcode
 
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.filters import CommandStart, StateFilter
@@ -20,7 +23,8 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
     InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery,
-    ReplyKeyboardMarkup, KeyboardButton, BotCommand, WebAppInfo
+    ReplyKeyboardMarkup, KeyboardButton, BotCommand, WebAppInfo,
+    BufferedInputFile
 )
 
 from fastrecvsms.providers.fivesim import FiveSimProvider
@@ -1433,6 +1437,66 @@ async def cb_help_install_pwa(query: CallbackQuery):
     await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
     await query.answer()
 
+async def _safe_replace_or_answer(
+    message: types.Message,
+    text: str,
+    reply_markup: InlineKeyboardMarkup | None = None,
+) -> None:
+    """Edita texto se possível; se a mensagem for foto (ex: QR PIX), remove a foto e envia nova mensagem."""
+    if getattr(message, "photo", None) or getattr(message, "document", None):
+        try:
+            await message.delete()
+        except Exception:
+            pass
+        await message.answer(text, parse_mode="HTML", reply_markup=reply_markup)
+        return
+    try:
+        await message.edit_text(text, parse_mode="HTML", reply_markup=reply_markup)
+    except Exception:
+        await message.answer(text, parse_mode="HTML", reply_markup=reply_markup)
+
+
+async def send_pix_qr_photo(
+    query: CallbackQuery,
+    amount: float,
+    pix_code: str,
+    pix_id: str,
+    gateway_label: str,
+    verify_cb: str,
+    cancel_cb: str,
+    item_title: str = "",
+) -> None:
+    """Gera imagem PNG do QR Code PIX (padrão Brazil Key) e envia com Copia e Cola na legenda."""
+    buf = io.BytesIO()
+    qrcode.make(str(pix_code)).save(buf, format="PNG")
+    item_line = f"📦 <b>Produto:</b> {html.escape(str(item_title))}\n" if item_title else ""
+    verify_lbl = "🔄 Já Paguei / Ativar Número" if item_title else "🔄 Já Paguei / Verificar"
+    cancel_lbl = "« Cancelar Pedido" if item_title else "« Cancelar Recarga"
+    caption = (
+        f"💠 <b>PIX {html.escape(gateway_label)} — R$ {amount:.2f}</b>\n"
+        f"{item_line}"
+        f"🆔 <b>ID da Cobrança:</b> <code>{html.escape(str(pix_id))}</code>\n\n"
+        f"📋 <b>PIX Copia e Cola:</b>\n"
+        f"<code>{html.escape(str(pix_code))}</code>\n\n"
+        "<i>(Escaneie o QR Code acima ou toque no código para copiar e pagar no app do seu banco!)</i>"
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text=verify_lbl, callback_data=verify_cb)],
+        [InlineKeyboardButton(text=cancel_lbl, callback_data=cancel_cb)],
+    ])
+    try:
+        await query.message.delete()
+    except Exception:
+        pass
+    await query.message.answer_photo(
+        photo=BufferedInputFile(buf.getvalue(), filename="pix.png"),
+        caption=caption,
+        parse_mode="HTML",
+        reply_markup=kb,
+    )
+    await query.answer()
+
+
 @dp.callback_query(F.data == "shop")
 async def cb_shop(query: CallbackQuery, state: FSMContext):
     await state.clear()
@@ -1443,7 +1507,7 @@ async def cb_shop(query: CallbackQuery, state: FSMContext):
         f"• 📦 <b>Mais Serviços:</b> Catálogo completo com <b>{len(ALL_SERVICES_CATALOG)} aplicativos</b> integrados via API.\n"
         "━━━━━━━━━━━━━━━━━━━━━━"
     )
-    await query.message.edit_text(text, parse_mode="HTML", reply_markup=shop_kb())
+    await _safe_replace_or_answer(query.message, text, reply_markup=shop_kb())
     await query.answer()
 
 # --- CATÁLOGO MUNDIAL DO WHATSAPP (132 PAÍSES) ---
@@ -1704,20 +1768,16 @@ async def cb_process_order_payment(query: CallbackQuery):
 
         pix_id = charge.get("pix_id")
         pix_code = charge.get("copia_e_cola")
-        text = (
-            "💠 <b>PIX Instantâneo para Ativação — PushinPay API</b>\n\n"
-            f"🛒 <b>Produto:</b> {item_title}\n"
-            f"💵 <b>Valor:</b> R$ {price:.2f}\n"
-            f"🆔 <b>ID da Cobrança:</b> <code>{pix_id}</code>\n\n"
-            f"📋 <b>Código Copia e Cola:</b>\n<code>{pix_code}</code>\n\n"
-            "<i>(Copie o código acima e pague no app do seu banco. Assim que pagar, clique no botão abaixo para liberar seu número!)</i>"
+        await send_pix_qr_photo(
+            query=query,
+            amount=price,
+            pix_code=pix_code,
+            pix_id=pix_id,
+            gateway_label="PushinPay",
+            verify_cb=f"chk_direct:pushinpay:{pix_id}:{service_type}:{item_id}:{price:.2f}",
+            cancel_cb="shop",
+            item_title=item_title,
         )
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔄 Já Paguei / Ativar Número", callback_data=f"chk_direct:pushinpay:{pix_id}:{service_type}:{item_id}:{price:.2f}")],
-            [InlineKeyboardButton(text="« Cancelar Pedido", callback_data="shop")]
-        ])
-        await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-        await query.answer()
 
     # 3. Pagamento via Oasyfy PIX Direto
     elif gateway == "oasyfy":
@@ -1733,20 +1793,16 @@ async def cb_process_order_payment(query: CallbackQuery):
 
         pix_id = charge.get("pix_id")
         pix_code = charge.get("copia_e_cola")
-        text = (
-            "💠 <b>PIX Instantâneo para Ativação — Oasyfy API</b>\n\n"
-            f"🛒 <b>Produto:</b> {item_title}\n"
-            f"💵 <b>Valor:</b> R$ {price:.2f}\n"
-            f"🆔 <b>ID da Cobrança:</b> <code>{pix_id}</code>\n\n"
-            f"📋 <b>Código Copia e Cola:</b>\n<code>{pix_code}</code>\n\n"
-            "<i>(Pague no seu banco e clique no botão abaixo para receber o número imediatamente!)</i>"
+        await send_pix_qr_photo(
+            query=query,
+            amount=price,
+            pix_code=pix_code,
+            pix_id=pix_id,
+            gateway_label="Oasyfy",
+            verify_cb=f"chk_direct:oasyfy:{pix_id}:{service_type}:{item_id}:{price:.2f}",
+            cancel_cb="shop",
+            item_title=item_title,
         )
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🔄 Já Paguei / Ativar Número", callback_data=f"chk_direct:oasyfy:{pix_id}:{service_type}:{item_id}:{price:.2f}")],
-            [InlineKeyboardButton(text="« Cancelar Pedido", callback_data="shop")]
-        ])
-        await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-        await query.answer()
 
     # 4. Pagamento via Binance Pay USDT
     elif gateway == "binance":
@@ -1841,14 +1897,14 @@ async def cb_chk_direct_payment(query: CallbackQuery):
         conn.commit()
         conn.close()
 
-        await query.message.edit_text(
+        await _safe_replace_or_answer(
+            query.message,
             f"✅ <b>Pagamento Confirmado & Número Liberado!</b>\n\n"
             f"📱 <b>Número:</b> <code>{order.phone}</code>\n"
             f"🏷️ <b>Serviço:</b> {item_title}\n"
             f"🆔 <b>ID do Pedido:</b> <code>{order.id}</code>\n\n"
             "⏳ <b>Aguardando SMS:</b> Insira o número no app. Assim que o código SMS chegar, ele aparecerá aqui automaticamente.\n"
             "<i>(Tempo de espera: até 15 minutos)</i>",
-            parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🔄 Checar SMS", callback_data=f"check_order:{order.id}:{api_service}_{api_country}")],
                 [InlineKeyboardButton(text="❌ Cancelar e Estornar", callback_data=f"cancel_order:{order.id}:{price}")],
@@ -1869,12 +1925,12 @@ async def cb_chk_direct_payment(query: CallbackQuery):
 
     except Exception as e:
         new_bal = add_balance(query.from_user.id, price)
-        await query.message.edit_text(
+        await _safe_replace_or_answer(
+            query.message,
             f"✅ <b>Pagamento de R$ {price:.2f} Confirmado com Sucesso!</b>\n\n"
             "⚠️ <b>Aviso de Ativação:</b> A API de atacado da 5sim.net está temporariamente sem saldo suficiente (0.00 RUB) para entrega imediata do número.\n\n"
             f"💡 <b>Seu dinheiro está 100% seguro:</b> O valor de <b>R$ {price:.2f}</b> foi creditado na sua carteira (Seu saldo: <code>R$ {new_bal:.2f}</code>).\n\n"
             "Você pode utilizar seu saldo a qualquer momento ou acionar nosso suporte:",
-            parse_mode="HTML",
             reply_markup=InlineKeyboardMarkup(inline_keyboard=[
                 [InlineKeyboardButton(text="🛍️ Ir para Loja", callback_data="shop")],
                 [InlineKeyboardButton(text="💬 Suporte Oficial", url=f"https://t.me/{SUPPORT_BOT_USERNAME}")]
@@ -1969,7 +2025,7 @@ async def cb_balance(query: CallbackQuery):
         f"<i>(Depósito mínimo: R$ {min_amt})</i>\n\n"
         "Selecione um valor abaixo ou escolha outro valor:"
     )
-    await query.message.edit_text(text, parse_mode="HTML", reply_markup=balance_kb())
+    await _safe_replace_or_answer(query.message, text, reply_markup=balance_kb())
     await query.answer()
 
 @dp.callback_query(F.data == "profile")
@@ -2066,19 +2122,15 @@ async def cb_process_topup_api(query: CallbackQuery):
 
             pix_id = charge.get("pix_id")
             pix_code = charge.get("copia_e_cola")
-            text = (
-                "💠 <b>PIX Instantâneo Gerado — PushinPay API</b>\n\n"
-                f"💵 <b>Valor:</b> R$ {amount:.2f}\n"
-                f"🆔 <b>ID da Transação:</b> <code>{pix_id}</code>\n\n"
-                f"📋 <b>Código Copia e Cola:</b>\n<code>{pix_code}</code>\n\n"
-                "<i>(Abra seu app do banco e selecione 'PIX Copia e Cola'. O saldo é liberado automaticamente após o pagamento!)</i>"
+            await send_pix_qr_photo(
+                query=query,
+                amount=amount,
+                pix_code=pix_code,
+                pix_id=pix_id,
+                gateway_label="PushinPay",
+                verify_cb=f"chk_pushin:{pix_id}:{amount}",
+                cancel_cb="balance",
             )
-            kb = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🔄 Já Paguei / Verificar", callback_data=f"chk_pushin:{pix_id}:{amount}")],
-                [InlineKeyboardButton(text="« Cancelar Recarga", callback_data="balance")]
-            ])
-            await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-            await query.answer()
 
         elif default_pix == "oasyfy":
             pub_key = get_setting("oasyfy_public_key", "")
@@ -2093,19 +2145,15 @@ async def cb_process_topup_api(query: CallbackQuery):
 
             pix_id = charge.get("pix_id")
             pix_code = charge.get("copia_e_cola")
-            text = (
-                "💠 <b>PIX Instantâneo Gerado — Oasyfy API</b>\n\n"
-                f"💵 <b>Valor:</b> R$ {amount:.2f}\n"
-                f"🆔 <b>ID da Transação:</b> <code>{pix_id}</code>\n\n"
-                f"📋 <b>Código Copia e Cola:</b>\n<code>{pix_code}</code>\n\n"
-                "<i>(Abra seu app do banco e cole o código acima para pagar)</i>"
+            await send_pix_qr_photo(
+                query=query,
+                amount=amount,
+                pix_code=pix_code,
+                pix_id=pix_id,
+                gateway_label="Oasyfy",
+                verify_cb=f"chk_oasyfy:{pix_id}:{amount}",
+                cancel_cb="balance",
             )
-            kb = InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🔄 Já Paguei / Verificar", callback_data=f"chk_oasyfy:{pix_id}:{amount}")],
-                [InlineKeyboardButton(text="« Cancelar Recarga", callback_data="balance")]
-            ])
-            await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
-            await query.answer()
 
     elif method == "binance":
         api_key = get_setting("binance_api_key", "")
@@ -2147,12 +2195,12 @@ async def cb_chk_pushin(query: CallbackQuery):
     status_data = await client.check_pix_status(pix_id)
     if status_data.get("status") == "PAID":
         new_bal = add_balance(query.from_user.id, amount)
-        await query.message.edit_text(
+        await _safe_replace_or_answer(
+            query.message,
             f"✅ <b>Pagamento Confirmado na PushinPay!</b>\n\n"
             f"💵 <b>Valor Creditado:</b> R$ {amount:.2f}\n"
             f"💰 <b>Novo Saldo:</b> R$ {new_bal:.2f}\n\n"
             "Acesse a <b>🛍️ Loja</b> e adquira seus números SMS!",
-            parse_mode="HTML",
             reply_markup=main_menu_kb(query.from_user.id)
         )
         user_lbl = anonymize_user(query.from_user.id, query.from_user.username, query.from_user.full_name)
@@ -2182,12 +2230,12 @@ async def cb_chk_oasyfy(query: CallbackQuery):
     status_data = await client.check_pix_status(pix_id)
     if status_data.get("status") == "PAID":
         new_bal = add_balance(query.from_user.id, amount)
-        await query.message.edit_text(
+        await _safe_replace_or_answer(
+            query.message,
             f"✅ <b>Pagamento Confirmado na Oasyfy!</b>\n\n"
             f"💵 <b>Valor Creditado:</b> R$ {amount:.2f}\n"
             f"💰 <b>Novo Saldo:</b> R$ {new_bal:.2f}\n\n"
             "Seus créditos já estão disponíveis!",
-            parse_mode="HTML",
             reply_markup=main_menu_kb(query.from_user.id)
         )
         user_lbl = anonymize_user(query.from_user.id, query.from_user.username, query.from_user.full_name)
