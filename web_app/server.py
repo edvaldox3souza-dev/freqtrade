@@ -152,6 +152,18 @@ async def lifespan(app: FastAPI):
         if bot_service.mkt_agent:
             tasks.append(asyncio.create_task(bot_service.mkt_agent.run_autonomous_loop()))
 
+        try:
+            await bot_service.resume_pending_order_pollers()
+        except Exception as exc:
+            logger.warning(f"Aviso ao retomar pollers pendentes: {exc}")
+
+        async def _initial_sync():
+            try:
+                await bot_service.sync_catalog_from_5sim_api()
+            except Exception as exc:
+                logger.warning(f"Sync inicial 5sim ignorado: {exc}")
+
+        tasks.append(asyncio.create_task(_initial_sync()))
         tasks.append(asyncio.create_task(_keepalive_and_webhook_guard(stop_ev)))
 
     yield
@@ -201,6 +213,39 @@ async def telegram_webhook_support(
     return {"ok": True}
 
 
+async def _handle_pix_webhook(gateway: str, request: Request) -> dict:
+    try:
+        body = await request.json()
+    except Exception:
+        form = await request.form()
+        body = dict(form)
+    data = body.get("data") if isinstance(body.get("data"), dict) else {}
+    payment_id = str(
+        body.get("id")
+        or body.get("transactionId")
+        or data.get("id")
+        or data.get("transactionId")
+        or ""
+    ).strip()
+    if not payment_id:
+        return {"ok": True, "ignored": "missing_id"}
+    pp = bot_service.get_pending_payment_by_gateway_id(gateway, payment_id)
+    if not pp:
+        return {"ok": True, "ignored": "unknown_payment"}
+    outcome = await bot_service.fulfill_pending_payment(pp, query=None)
+    return {"ok": True, "outcome": outcome}
+
+
+@app.post("/webhook/pushinpay")
+async def webhook_pushinpay(request: Request):
+    return await _handle_pix_webhook("pushinpay", request)
+
+
+@app.post("/webhook/oasyfy")
+async def webhook_oasyfy(request: Request):
+    return await _handle_pix_webhook("oasyfy", request)
+
+
 @app.get("/health")
 async def get_health():
     return {
@@ -230,57 +275,60 @@ async def get_sw():
 
 @app.get("/api/whatsapp")
 async def get_whatsapp_catalog():
-    if WA_PATH.exists():
-        try:
-            with open(WA_PATH, "r", encoding="utf-8") as f:
-                data = json.load(f)
-            return JSONResponse(content=data)
-        except Exception as e:
-            return JSONResponse(status_code=500, content={"error": str(e)})
-    return JSONResponse(content=[])
+    try:
+        enriched = []
+        for item in bot_service.WHATSAPP_COUNTRIES:
+            row = dict(item)
+            row["price_brl"] = bot_service.calculate_wa_country_price(row)
+            enriched.append(row)
+        return JSONResponse(content=enriched)
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": str(e)})
 
 
 @app.get("/api/services")
 async def get_services_catalog():
-    if BR_PATH.exists():
-        try:
+    try:
+        raw_dict = bot_service.BRAZIL_SERVICES or {}
+        if not raw_dict and BR_PATH.exists():
             with open(BR_PATH, "r", encoding="utf-8") as f:
                 raw_dict = json.load(f)
-            friendly_names = {
-                "telegram": ("Telegram", "✈️"),
-                "instagram": ("Instagram", "📸"),
-                "openai": ("OpenAI / ChatGPT", "🤖"),
-                "shopee": ("Shopee", "🛍️"),
-                "uber": ("Uber & 99", "🚗"),
-                "google": ("Google / Gmail", "📧"),
-                "tiktok": ("TikTok", "🎵"),
-                "netflix": ("Netflix", "🎬"),
-                "whatsapp": ("WhatsApp", "💬"),
-                "discord": ("Discord", "🎮"),
-                "twitter": ("Twitter / X", "🐦"),
-                "facebook": ("Facebook", "👥"),
-            }
-            items = []
-            for slug, info in raw_dict.items():
-                name, icon = friendly_names.get(slug, (slug.capitalize(), "📱"))
-                items.append({
-                    "code": slug,
-                    "name": name,
-                    "icon": icon,
-                    "cost_usd": info.get("cost_usd", 0.0),
-                    "cost_brl_supplier": info.get("cost_brl_supplier", 0.0),
-                    "stock": info.get("stock", 0),
-                })
-            popular_keys = list(friendly_names.keys())
-            items.sort(key=lambda x: (
-                0 if x["code"] in popular_keys else 1,
-                popular_keys.index(x["code"]) if x["code"] in popular_keys else 0,
-                -x["stock"],
-            ))
-            return JSONResponse(content=items)
-        except Exception as e:
-            return JSONResponse(status_code=500, content={"error": str(e)})
-    return JSONResponse(content=[])
+        friendly_names = {
+            "telegram": ("Telegram", "✈️"),
+            "instagram": ("Instagram", "📸"),
+            "openai": ("OpenAI / ChatGPT", "🤖"),
+            "shopee": ("Shopee", "🛍️"),
+            "uber": ("Uber & 99", "🚗"),
+            "google": ("Google / Gmail", "📧"),
+            "tiktok": ("TikTok", "🎵"),
+            "netflix": ("Netflix", "🎬"),
+            "whatsapp": ("WhatsApp", "💬"),
+            "discord": ("Discord", "🎮"),
+            "twitter": ("Twitter / X", "🐦"),
+            "facebook": ("Facebook", "👥"),
+        }
+        items = []
+        for slug, info in raw_dict.items():
+            name, icon = friendly_names.get(slug, (slug.capitalize(), "📱"))
+            cost_usd = float(info.get("cost_usd", 0.0) or 0.0)
+            items.append({
+                "code": slug,
+                "name": name,
+                "icon": icon,
+                "cost_usd": cost_usd,
+                "cost_brl_supplier": info.get("cost_brl_supplier", 0.0),
+                "price_brl": bot_service.calculate_service_price(slug, cost_usd),
+                "stock": info.get("stock", 0),
+            })
+        popular_keys = list(friendly_names.keys())
+        items.sort(key=lambda x: (
+            0 if x["code"] in popular_keys else 1,
+            popular_keys.index(x["code"]) if x["code"] in popular_keys else 0,
+            -x["stock"],
+        ))
+        return JSONResponse(content=items)
+    except Exception as e:
+        return JSONResponse(status_code=500, content={"error": str(e)})
 
 
 @app.get("/api/stats")

@@ -5,10 +5,10 @@ import asyncio
 import html
 import io
 import logging
+import secrets
 import sqlite3
 import json
 import string
-import random
 import hmac
 import hashlib
 import time
@@ -18,6 +18,7 @@ import httpx
 import qrcode
 
 from aiogram import Bot, Dispatcher, types, F
+from aiogram.exceptions import TelegramBadRequest
 from aiogram.filters import CommandStart, StateFilter
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
@@ -27,6 +28,7 @@ from aiogram.types import (
     BufferedInputFile
 )
 
+from fastrecvsms.models import OrderStatus
 from fastrecvsms.providers.fivesim import FiveSimProvider
 
 # Configurações do Bot e Tokens (carregados via variáveis de ambiente)
@@ -160,9 +162,14 @@ class PushinPayClient:
             return {"ok": False, "error": "Token da PushinPay não configurado no painel admin."}
         url = f"{self.base_url}/pix/cashIn"
         value_cents = int(round(value_brl * 100))
+        if value_cents < 50:
+            return {"ok": False, "error": "Valor mínimo do PIX PushinPay é R$ 0,50. Recarregue saldo pela carteira para comprar itens abaixo de R$ 0,50."}
         payload: dict[str, Any] = {"value": value_cents}
-        if webhook_url:
-            payload["webhook_url"] = webhook_url
+        eff_wh = webhook_url
+        if eff_wh is None and WEBSITE_URL.startswith("https://"):
+            eff_wh = f"{WEBSITE_URL.rstrip('/')}/webhook/pushinpay"
+        if eff_wh:
+            payload["webhook_url"] = eff_wh
 
         try:
             async with httpx.AsyncClient(timeout=15.0) as client:
@@ -261,7 +268,7 @@ class BinancePayClient:
             amount_usdt = 0.10
         endpoint = "/binancepay/openapi/v2/order"
         url = f"{self.base_url}{endpoint}"
-        nonce = "".join(random.choices(string.ascii_letters + string.digits, k=32))
+        nonce = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(32))
         timestamp = str(int(time.time() * 1000))
         merchant_order_no = f"BSMS_{user_id}_{int(time.time())}"
 
@@ -309,7 +316,7 @@ class BinancePayClient:
             return {"status": "PENDING"}
         endpoint = "/binancepay/openapi/v2/order/query"
         url = f"{self.base_url}{endpoint}"
-        nonce = "".join(random.choices(string.ascii_letters + string.digits, k=32))
+        nonce = "".join(secrets.choice(string.ascii_letters + string.digits) for _ in range(32))
         timestamp = str(int(time.time() * 1000))
         body_dict = {"prepayId": prepay_id}
         body_str = json.dumps(body_dict)
@@ -335,8 +342,15 @@ class BinancePayClient:
 
 # --- BANCO DE DADOS E PERSISTÊNCIA ---
 
+def _db_connect() -> sqlite3.Connection:
+    conn = sqlite3.connect(DB_PATH, timeout=30.0)
+    conn.execute("PRAGMA journal_mode=WAL")
+    conn.execute("PRAGMA busy_timeout=30000")
+    return conn
+
+
 def init_db():
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect()
     cur = conn.cursor()
     cur.execute("""
         CREATE TABLE IF NOT EXISTS users (
@@ -373,7 +387,56 @@ def init_db():
             phone TEXT,
             price REAL,
             status TEXT,
-            created_at TEXT
+            created_at TEXT,
+            country TEXT DEFAULT '',
+            service_code TEXT DEFAULT '',
+            sms_code TEXT DEFAULT '',
+            sms_text TEXT DEFAULT '',
+            updated_at TEXT DEFAULT '',
+            chat_id INTEGER DEFAULT 0,
+            message_id INTEGER DEFAULT 0
+        )
+    """)
+    for alter_sql in (
+        "ALTER TABLE orders ADD COLUMN country TEXT DEFAULT ''",
+        "ALTER TABLE orders ADD COLUMN service_code TEXT DEFAULT ''",
+        "ALTER TABLE orders ADD COLUMN sms_code TEXT DEFAULT ''",
+        "ALTER TABLE orders ADD COLUMN sms_text TEXT DEFAULT ''",
+        "ALTER TABLE orders ADD COLUMN updated_at TEXT DEFAULT ''",
+        "ALTER TABLE orders ADD COLUMN chat_id INTEGER DEFAULT 0",
+        "ALTER TABLE orders ADD COLUMN message_id INTEGER DEFAULT 0",
+    ):
+        try:
+            cur.execute(alter_sql)
+        except Exception:
+            pass
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS pending_payments (
+            token TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            gateway TEXT NOT NULL,
+            payment_id TEXT NOT NULL,
+            service_type TEXT DEFAULT '',
+            item_id TEXT DEFAULT '',
+            amount REAL NOT NULL,
+            status TEXT DEFAULT 'PENDING',
+            chat_id INTEGER DEFAULT 0,
+            message_id INTEGER DEFAULT 0,
+            created_at TEXT NOT NULL
+        )
+    """)
+    cur.execute(
+        "CREATE INDEX IF NOT EXISTS idx_pending_gw_pid ON pending_payments (gateway, payment_id)"
+    )
+    cur.execute("""
+        CREATE TABLE IF NOT EXISTS processed_payments (
+            payment_key TEXT PRIMARY KEY,
+            user_id INTEGER NOT NULL,
+            kind TEXT NOT NULL,
+            amount REAL NOT NULL,
+            order_id TEXT DEFAULT '',
+            created_at TEXT NOT NULL
         )
     """)
     defaults = {
@@ -381,9 +444,9 @@ def init_db():
         'global_margin_pct': os.getenv('GLOBAL_MARGIN_PCT', '140'),
         'default_pix_gateway': os.getenv('DEFAULT_PIX_GATEWAY', 'pushinpay'),
         'gateway_pushinpay_active': '1',
-        'gateway_oasyfy_active': '1',
-        'gateway_mercadopago_active': '1',
-        'gateway_binance_active': '1',
+        'gateway_oasyfy_active': '0',
+        'gateway_mercadopago_active': '0',
+        'gateway_binance_active': '0',
         'pushinpay_token': os.getenv('PUSHINPAY_TOKEN', ''),
         'pushinpay_base_url': 'https://api.pushinpay.com.br/api',
         'oasyfy_public_key': os.getenv('OASYFY_PUBLIC_KEY', ''),
@@ -550,14 +613,16 @@ def calculate_wa_country_price(country_info: Dict[str, Any]) -> float:
 
 
 def get_user_or_create(user_id: int, username: str = ""):
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect()
     cur = conn.cursor()
     cur.execute("SELECT user_id, balance, orders_count FROM users WHERE user_id = ?", (user_id,))
     row = cur.fetchone()
     is_new = False
     if not row:
-        cur.execute("INSERT INTO users (user_id, username, balance, created_at, language) VALUES (?, ?, 0.0, ?, 'pt-BR')",
-                    (user_id, username, 0.0, datetime.now().isoformat()))
+        cur.execute(
+            "INSERT INTO users (user_id, username, balance, created_at, language) VALUES (?, ?, 0.0, ?, 'pt-BR')",
+            (user_id, username or "", datetime.now().isoformat()),
+        )
         conn.commit()
         res = (user_id, 0.0, 0)
         is_new = True
@@ -568,7 +633,7 @@ def get_user_or_create(user_id: int, username: str = ""):
 
 def get_user_profile_data(user_id: int):
     try:
-        conn = sqlite3.connect(DB_PATH)
+        conn = _db_connect()
         cur = conn.cursor()
         row = cur.execute("SELECT user_id, balance, total_spent, orders_count, created_at, language FROM users WHERE user_id = ?", (user_id,)).fetchone()
         conn.close()
@@ -580,7 +645,7 @@ def get_user_profile_data(user_id: int):
 
 def get_user_language(user_id: int) -> str:
     try:
-        conn = sqlite3.connect(DB_PATH)
+        conn = _db_connect()
         cur = conn.cursor()
         row = cur.execute("SELECT language FROM users WHERE user_id = ?", (user_id,)).fetchone()
         conn.close()
@@ -592,7 +657,7 @@ def get_user_language(user_id: int) -> str:
 
 def set_user_language(user_id: int, lang: str):
     try:
-        conn = sqlite3.connect(DB_PATH)
+        conn = _db_connect()
         cur = conn.cursor()
         cur.execute("UPDATE users SET language = ? WHERE user_id = ?", (lang, user_id))
         conn.commit()
@@ -600,22 +665,290 @@ def set_user_language(user_id: int, lang: str):
     except Exception as e:
         logging.error(f"Erro ao salvar idioma do usuário: {e}")
 
-def add_balance(user_id: int, amount: float):
-    conn = sqlite3.connect(DB_PATH)
+def add_balance(user_id: int, amount: float) -> float:
+    get_user_or_create(user_id)
+    conn = _db_connect()
     cur = conn.cursor()
-    cur.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amount, user_id))
+    cur.execute("BEGIN IMMEDIATE")
+    cur.execute("UPDATE users SET balance = ROUND(balance + ?, 2) WHERE user_id = ?", (float(amount), user_id))
     cur.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
     row = cur.fetchone()
     conn.commit()
     conn.close()
-    return row[0] if row else amount
+    return float(row[0]) if row else float(amount)
 
-def deduct_balance(user_id: int, amount: float):
-    conn = sqlite3.connect(DB_PATH)
+def deduct_balance(user_id: int, amount: float, count_as_order: bool = True) -> None:
+    conn = _db_connect()
     cur = conn.cursor()
-    cur.execute("UPDATE users SET balance = MAX(0.0, balance - ?), total_spent = total_spent + ?, orders_count = orders_count + 1 WHERE user_id = ?", (amount, amount, user_id))
+    cur.execute("BEGIN IMMEDIATE")
+    if count_as_order:
+        cur.execute(
+            "UPDATE users SET balance = ROUND(MAX(0.0, balance - ?), 2), total_spent = ROUND(total_spent + ?, 2), orders_count = orders_count + 1 WHERE user_id = ?",
+            (float(amount), float(amount), user_id),
+        )
+    else:
+        cur.execute(
+            "UPDATE users SET balance = ROUND(MAX(0.0, balance - ?), 2) WHERE user_id = ?",
+            (float(amount), user_id),
+        )
     conn.commit()
     conn.close()
+
+def deduct_balance_atomic(user_id: int, amount: float) -> tuple[bool, float]:
+    """Debita saldo atomicamente somente se balance >= amount. Retorna (ok, saldo_atual)."""
+    get_user_or_create(user_id)
+    conn = _db_connect()
+    cur = conn.cursor()
+    try:
+        cur.execute("BEGIN IMMEDIATE")
+        cur.execute(
+            "UPDATE users SET balance = ROUND(balance - ?, 2), total_spent = ROUND(total_spent + ?, 2), orders_count = orders_count + 1 "
+            "WHERE user_id = ? AND balance + 1e-6 >= ?",
+            (float(amount), float(amount), user_id, float(amount)),
+        )
+        ok = cur.rowcount == 1
+        cur.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
+        row = cur.fetchone()
+        conn.commit()
+        return ok, float(row[0]) if row else 0.0
+    finally:
+        conn.close()
+
+def save_pending_payment(
+    user_id: int,
+    kind: str,
+    gateway: str,
+    payment_id: str,
+    amount: float,
+    service_type: str = "",
+    item_id: str = "",
+) -> str:
+    token = secrets.token_hex(6)
+    conn = _db_connect()
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT INTO pending_payments (token, user_id, kind, gateway, payment_id, service_type, item_id, amount, status, created_at) "
+        "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)",
+        (token, int(user_id), kind, gateway, str(payment_id), service_type, item_id, float(amount), datetime.now().isoformat()),
+    )
+    conn.commit()
+    conn.close()
+    return token
+
+def attach_pending_payment_msg(token: str, chat_id: int, message_id: int) -> None:
+    conn = _db_connect()
+    cur = conn.cursor()
+    cur.execute(
+        "UPDATE pending_payments SET chat_id = ?, message_id = ? WHERE token = ?",
+        (int(chat_id), int(message_id), token),
+    )
+    conn.commit()
+    conn.close()
+
+def get_pending_payment(token: str) -> Optional[Dict[str, Any]]:
+    conn = _db_connect()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT token, user_id, kind, gateway, payment_id, service_type, item_id, amount, status, chat_id, message_id, created_at "
+        "FROM pending_payments WHERE token = ?",
+        (token,),
+    ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    return {
+        "token": row[0],
+        "user_id": int(row[1]),
+        "kind": row[2],
+        "gateway": row[3],
+        "payment_id": row[4],
+        "service_type": row[5],
+        "item_id": row[6],
+        "amount": float(row[7]),
+        "status": row[8],
+        "chat_id": int(row[9] or 0),
+        "message_id": int(row[10] or 0),
+        "created_at": row[11],
+    }
+
+def get_pending_payment_by_gateway_id(gateway: str, payment_id: str) -> Optional[Dict[str, Any]]:
+    conn = _db_connect()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT token, user_id, kind, gateway, payment_id, service_type, item_id, amount, status, chat_id, message_id, created_at "
+        "FROM pending_payments WHERE gateway = ? AND payment_id = ? ORDER BY rowid DESC LIMIT 1",
+        (gateway, str(payment_id)),
+    ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    return {
+        "token": row[0],
+        "user_id": int(row[1]),
+        "kind": row[2],
+        "gateway": row[3],
+        "payment_id": row[4],
+        "service_type": row[5],
+        "item_id": row[6],
+        "amount": float(row[7]),
+        "status": row[8],
+        "chat_id": int(row[9] or 0),
+        "message_id": int(row[10] or 0),
+        "created_at": row[11],
+    }
+
+def claim_payment_atomic(
+    gateway: str,
+    payment_id: str,
+    user_id: int,
+    kind: str,
+    amount: float,
+    order_id: str = "",
+    token: str = "",
+) -> bool:
+    """Garante processamento idempotente exato de um pagamento (1 única vez)."""
+    payment_key = f"{gateway}:{payment_id}"
+    conn = _db_connect()
+    cur = conn.cursor()
+    try:
+        cur.execute("BEGIN IMMEDIATE")
+        cur.execute(
+            "INSERT INTO processed_payments (payment_key, user_id, kind, amount, order_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
+            (payment_key, int(user_id), kind, float(amount), str(order_id), datetime.now().isoformat()),
+        )
+        if token:
+            cur.execute("UPDATE pending_payments SET status = 'PAID' WHERE token = ?", (token,))
+        else:
+            cur.execute(
+                "UPDATE pending_payments SET status = 'PAID' WHERE gateway = ? AND payment_id = ?",
+                (gateway, str(payment_id)),
+            )
+        conn.commit()
+        return True
+    except sqlite3.IntegrityError:
+        conn.rollback()
+        return False
+    finally:
+        conn.close()
+
+def save_order_record(
+    order_id: str,
+    user_id: int,
+    service_label: str,
+    phone: str,
+    price: float,
+    country: str = "",
+    service_code: str = "",
+    chat_id: int = 0,
+    message_id: int = 0,
+) -> None:
+    now_iso = datetime.now().isoformat()
+    conn = _db_connect()
+    cur = conn.cursor()
+    cur.execute(
+        "INSERT OR REPLACE INTO orders (order_id, user_id, service, phone, price, status, created_at, country, service_code, updated_at, chat_id, message_id) "
+        "VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)",
+        (str(order_id), int(user_id), service_label, phone, float(price), now_iso, country, service_code, now_iso, int(chat_id), int(message_id)),
+    )
+    conn.commit()
+    conn.close()
+
+def get_order_record(order_id: str) -> Optional[Dict[str, Any]]:
+    conn = _db_connect()
+    cur = conn.cursor()
+    row = cur.execute(
+        "SELECT order_id, user_id, service, phone, price, status, created_at, country, service_code, sms_code, sms_text, chat_id, message_id "
+        "FROM orders WHERE order_id = ?",
+        (str(order_id),),
+    ).fetchone()
+    conn.close()
+    if not row:
+        return None
+    return {
+        "order_id": row[0],
+        "user_id": int(row[1]),
+        "service": row[2],
+        "phone": row[3],
+        "price": float(row[4]),
+        "status": row[5],
+        "created_at": row[6],
+        "country": row[7] or "",
+        "service_code": row[8] or "",
+        "sms_code": row[9] or "",
+        "sms_text": row[10] or "",
+        "chat_id": int(row[11] or 0),
+        "message_id": int(row[12] or 0),
+    }
+
+def update_order_completed(order_id: str, sms_code: str, sms_text: str) -> bool:
+    conn = _db_connect()
+    cur = conn.cursor()
+    cur.execute("BEGIN IMMEDIATE")
+    cur.execute(
+        "UPDATE orders SET status = 'COMPLETED', sms_code = ?, sms_text = ?, updated_at = ? WHERE order_id = ? AND status = 'PENDING'",
+        (sms_code or "", sms_text or "", datetime.now().isoformat(), str(order_id)),
+    )
+    changed = cur.rowcount == 1
+    conn.commit()
+    conn.close()
+    return changed
+
+def claim_order_refund_atomic(order_id: str, user_id: int) -> Optional[tuple[float, float]]:
+    """Marca ordem PENDING -> CANCELLED e credita estorno uma única vez. Retorna (refund, novo_saldo) ou None."""
+    conn = _db_connect()
+    cur = conn.cursor()
+    try:
+        cur.execute("BEGIN IMMEDIATE")
+        cur.execute(
+            "SELECT price FROM orders WHERE order_id = ? AND user_id = ? AND status = 'PENDING'",
+            (str(order_id), int(user_id)),
+        )
+        row = cur.fetchone()
+        if not row:
+            conn.rollback()
+            return None
+        refund = float(row[0])
+        cur.execute(
+            "UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE order_id = ? AND user_id = ? AND status = 'PENDING'",
+            (datetime.now().isoformat(), str(order_id), int(user_id)),
+        )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return None
+        cur.execute("UPDATE users SET balance = ROUND(balance + ?, 2) WHERE user_id = ?", (refund, int(user_id)))
+        cur.execute("SELECT balance FROM users WHERE user_id = ?", (int(user_id),))
+        bal_row = cur.fetchone()
+        conn.commit()
+        return refund, (float(bal_row[0]) if bal_row else refund)
+    finally:
+        conn.close()
+
+def get_recent_pending_orders(max_age_seconds: int = 960) -> List[Dict[str, Any]]:
+    conn = _db_connect()
+    cur = conn.cursor()
+    rows = cur.execute(
+        "SELECT order_id, user_id, service, phone, price, created_at, chat_id, message_id FROM orders WHERE status = 'PENDING'"
+    ).fetchall()
+    conn.close()
+    now_ts = time.time()
+    out = []
+    for r in rows:
+        try:
+            age = now_ts - datetime.fromisoformat(r[5]).timestamp()
+        except Exception:
+            age = 0.0
+        if age <= max_age_seconds:
+            out.append({
+                "order_id": r[0],
+                "user_id": int(r[1]),
+                "service": r[2],
+                "phone": r[3],
+                "price": float(r[4]),
+                "created_at": r[5],
+                "chat_id": int(r[6] or r[1]),
+                "message_id": int(r[7] or 0),
+            })
+    return out
 
 def get_stats():
     conn = sqlite3.connect(DB_PATH)
@@ -780,20 +1113,27 @@ def persistent_menu_kb(user_id: int) -> ReplyKeyboardMarkup:
 
 
 def balance_kb() -> InlineKeyboardMarkup:
-    """Teclado inline reutilizável de recarga da carteira."""
-    return InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="🟢 R$ 5,00", callback_data="topup:5"),
-            InlineKeyboardButton(text="🔵 R$ 10,00", callback_data="topup:10"),
-            InlineKeyboardButton(text="🟣 R$ 20,00", callback_data="topup:20")
-        ],
-        [
-            InlineKeyboardButton(text="🟠 R$ 50,00", callback_data="topup:50"),
-            InlineKeyboardButton(text="💎 R$ 100,00", callback_data="topup:100"),
-            InlineKeyboardButton(text="✏️ Outro Valor", callback_data="topup_custom")
-        ],
-        [InlineKeyboardButton(text="« Voltar ao Menu", callback_data="back_to_menu")]
-    ])
+    """Teclado inline reutilizável de recarga da carteira respeitando o mínimo configurado."""
+    try:
+        min_amt = float(get_setting("min_topup_amount", "5.0"))
+    except Exception:
+        min_amt = 5.0
+    presets = [
+        (5, "🟢 R$ 5,00"),
+        (10, "🔵 R$ 10,00"),
+        (20, "🟣 R$ 20,00"),
+        (50, "🟠 R$ 50,00"),
+        (100, "💎 R$ 100,00"),
+    ]
+    btns = [
+        InlineKeyboardButton(text=lbl, callback_data=f"topup:{val}")
+        for val, lbl in presets
+        if val + 1e-6 >= min_amt
+    ]
+    btns.append(InlineKeyboardButton(text="✏️ Outro Valor", callback_data="topup_custom"))
+    rows = [btns[i:i + 3] for i in range(0, len(btns), 3)]
+    rows.append([InlineKeyboardButton(text="« Voltar ao Menu", callback_data="back_to_menu")])
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 def shop_kb() -> InlineKeyboardMarkup:
     def get_svc_info(code: str, default_usd: float) -> tuple[float, str]:
@@ -949,20 +1289,47 @@ def more_services_kb(page: int = 0, per_page: int = 6) -> InlineKeyboardMarkup:
     ])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
+def _resolve_item_spec(service_type: str, item_id: str) -> tuple[str, str, str, float]:
+    """Retorna (item_title, api_service, api_country, official_price_brl)."""
+    if service_type == "whatsapp":
+        country_info = next((c for c in WHATSAPP_COUNTRIES if c["code"] == item_id), None)
+        title = (
+            f"WhatsApp {country_info['flag']} {country_info['name']}"
+            if country_info
+            else f"WhatsApp 🌐 {item_id.upper()}"
+        )
+        price = (
+            calculate_wa_country_price(country_info)
+            if country_info
+            else calculate_wa_country_price({"code": item_id, "cost_usd": 0.50})
+        )
+        return title, "whatsapp", item_id, price
+
+    svc_item = next((s for s in ALL_SERVICES_CATALOG if s["code"] == item_id), None)
+    if svc_item:
+        title = f"{svc_item.get('icon', '📱')} {svc_item['name']}"
+        base_usd = float(svc_item.get("cost_usd", svc_item.get("cost_rub", 0.05)))
+    else:
+        br_info = BRAZIL_SERVICES.get(item_id, {})
+        title = f"📱 {item_id.capitalize()}"
+        base_usd = float(br_info.get("cost_usd", 0.10))
+    price = calculate_service_price(item_id, base_usd)
+    return title, item_id, "brazil", price
+
+
 def payment_options_kb(service_type: str, item_id: str, price: float, user_balance: float) -> InlineKeyboardMarkup:
+    st_char = "w" if service_type == "whatsapp" else "s"
     rows = []
     # 1. Opção Saldo em Conta (Fundo Verde style="success")
-    rows.append([InlineKeyboardButton(text=f"💰 Saldo em Carteira (R$ {user_balance:.2f})", callback_data=f"pay_order:balance:{service_type}:{item_id}:{price:.2f}", style="success")])
+    rows.append([InlineKeyboardButton(text=f"💰 Saldo em Carteira (R$ {user_balance:.2f})", callback_data=f"po:b:{st_char}:{item_id}", style="success")])
 
-    # 2. Gateways Ativos (Fundo Azul style="primary")
-    if get_setting("gateway_pushinpay_active", "1") == "1":
-        rows.append([InlineKeyboardButton(text="💠 PIX Instantâneo (PushinPay)", callback_data=f"pay_order:pushinpay:{service_type}:{item_id}:{price:.2f}", style="primary")])
-    if get_setting("gateway_oasyfy_active", "0") == "1":
-        rows.append([InlineKeyboardButton(text="⚡ PIX Instantâneo (Oasyfy)", callback_data=f"pay_order:oasyfy:{service_type}:{item_id}:{price:.2f}", style="primary")])
-    if get_setting("gateway_mercadopago_active", "0") == "1":
-        rows.append([InlineKeyboardButton(text="💳 PIX Mercado Pago", callback_data=f"pay_order:mercadopago:{service_type}:{item_id}:{price:.2f}", style="primary")])
-    if get_setting("gateway_binance_active", "0") == "1":
-        rows.append([InlineKeyboardButton(text="💎 Binance Pay (USDT)", callback_data=f"pay_order:binance:{service_type}:{item_id}:{price:.2f}", style="primary")])
+    # 2. Gateways Ativos e Configurados (callback_data compacto <= 40 bytes)
+    if get_setting("gateway_pushinpay_active", "1") == "1" and get_setting("pushinpay_token", "").strip():
+        rows.append([InlineKeyboardButton(text="💠 PIX Instantâneo (PushinPay)", callback_data=f"po:p:{st_char}:{item_id}", style="primary")])
+    if get_setting("gateway_oasyfy_active", "0") == "1" and get_setting("oasyfy_secret_key", "").strip():
+        rows.append([InlineKeyboardButton(text="⚡ PIX Instantâneo (Oasyfy)", callback_data=f"po:o:{st_char}:{item_id}", style="primary")])
+    if get_setting("gateway_binance_active", "0") == "1" and get_setting("binance_api_key", "").strip() and get_setting("binance_secret_key", "").strip():
+        rows.append([InlineKeyboardButton(text="💎 Binance Pay (USDT)", callback_data=f"po:n:{st_char}:{item_id}", style="primary")])
 
     back_cb = "shop_whatsapp:0" if service_type == "whatsapp" else "shop"
     rows.append([InlineKeyboardButton(text="« Voltar", callback_data=back_cb, style="danger")])
@@ -1046,13 +1413,12 @@ def admin_alerts_kb() -> InlineKeyboardMarkup:
 
 def payment_choice_kb(amount: float) -> InlineKeyboardMarkup:
     rows = []
-    if get_setting("gateway_pushinpay_active", "1") == "1":
-        rows.append([InlineKeyboardButton(text="🟦 💠 PIX Instantâneo (PushinPay)", callback_data=f"topup_api:pix:{amount}")])
-    elif get_setting("gateway_oasyfy_active", "1") == "1":
-        rows.append([InlineKeyboardButton(text="🟪 💠 PIX Instantâneo (Oasyfy)", callback_data=f"topup_api:pix:{amount}")])
-
-    if get_setting("gateway_binance_active", "1") == "1":
-        rows.append([InlineKeyboardButton(text="🟨 💎 Binance Pay (USDT Cripto)", callback_data=f"topup_api:binance:{amount}")])
+    if get_setting("gateway_pushinpay_active", "1") == "1" and get_setting("pushinpay_token", "").strip():
+        rows.append([InlineKeyboardButton(text="🟦 💠 PIX Instantâneo (PushinPay)", callback_data=f"topup_api:pushinpay:{amount:.2f}")])
+    if get_setting("gateway_oasyfy_active", "0") == "1" and get_setting("oasyfy_secret_key", "").strip():
+        rows.append([InlineKeyboardButton(text="🟪 💠 PIX Instantâneo (Oasyfy)", callback_data=f"topup_api:oasyfy:{amount:.2f}")])
+    if get_setting("gateway_binance_active", "0") == "1" and get_setting("binance_api_key", "").strip() and get_setting("binance_secret_key", "").strip():
+        rows.append([InlineKeyboardButton(text="🟨 💎 Binance Pay (USDT Cripto)", callback_data=f"topup_api:binance:{amount:.2f}")])
 
     rows.append([InlineKeyboardButton(text="⬅️ Escolher Outro Valor", callback_data="balance")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -1062,8 +1428,12 @@ def payment_choice_kb(amount: float) -> InlineKeyboardMarkup:
 @dp.message(CommandStart())
 async def cmd_start(message: types.Message):
     user_info, is_new = get_user_or_create(message.from_user.id, message.from_user.username or "")
-    first_name = message.from_user.first_name or "Cliente"
+    first_name = html.escape(message.from_user.first_name or "Cliente")
     u_lang = get_user_language(message.from_user.id)
+
+    # Parse opcional de deep link vindo do Website PWA (ex: /start wa_brazil ou /start svc_telegram)
+    parts = (message.text or "").strip().split(maxsplit=1)
+    start_arg = parts[1].strip() if len(parts) > 1 else ""
 
     if u_lang == "en-US":
         welcome_text = (
@@ -1089,7 +1459,28 @@ async def cmd_start(message: types.Message):
     )
     await message.answer(pinned_hint, parse_mode="HTML", reply_markup=persistent_menu_kb(message.from_user.id))
 
-    # 2. Enviar o painel visual interativo com os botões da loja
+    # 2. Se houver deep link de item específico vindo do Website, abrir o item direto
+    if start_arg.startswith("wa_") or start_arg.startswith("svc_"):
+        svc_type = "whatsapp" if start_arg.startswith("wa_") else "service"
+        item_id = start_arg.split("_", 1)[1].strip().lower()
+        if item_id:
+            item_title, _, _, item_price = _resolve_item_spec(svc_type, item_id)
+            item_text = (
+                "🛒 <b>Confirmação do Pedido — Brazil SmS Store</b>\n\n"
+                f"📱 <b>Serviço:</b> {html.escape(item_title)}\n"
+                f"💵 <b>Valor da Ativação:</b> R$ {item_price:.2f}\n"
+                f"💰 <b>Seu Saldo em Conta:</b> R$ {user_info[1]:.2f}\n\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                "Selecione como deseja realizar o pagamento:"
+            )
+            await message.answer(
+                item_text,
+                parse_mode="HTML",
+                reply_markup=payment_options_kb(svc_type, item_id, item_price, user_info[1]),
+            )
+            return
+
+    # 3. Enviar o painel visual interativo com os botões da loja
     await message.answer(welcome_text, parse_mode="HTML", reply_markup=main_menu_kb(message.from_user.id))
 
     if is_new:
@@ -1441,19 +1832,23 @@ async def _safe_replace_or_answer(
     message: types.Message,
     text: str,
     reply_markup: InlineKeyboardMarkup | None = None,
-) -> None:
-    """Edita texto se possível; se a mensagem for foto (ex: QR PIX), remove a foto e envia nova mensagem."""
+) -> types.Message:
+    """Edita texto se possível (ignorando 'message is not modified'); se for foto, apaga e reenvia."""
     if getattr(message, "photo", None) or getattr(message, "document", None):
         try:
             await message.delete()
         except Exception:
             pass
-        await message.answer(text, parse_mode="HTML", reply_markup=reply_markup)
-        return
+        return await message.answer(text, parse_mode="HTML", reply_markup=reply_markup)
     try:
-        await message.edit_text(text, parse_mode="HTML", reply_markup=reply_markup)
+        edited = await message.edit_text(text, parse_mode="HTML", reply_markup=reply_markup)
+        return edited if isinstance(edited, types.Message) else message
+    except TelegramBadRequest as exc:
+        if "message is not modified" in str(exc).lower():
+            return message
+        return await message.answer(text, parse_mode="HTML", reply_markup=reply_markup)
     except Exception:
-        await message.answer(text, parse_mode="HTML", reply_markup=reply_markup)
+        return await message.answer(text, parse_mode="HTML", reply_markup=reply_markup)
 
 
 async def send_pix_qr_photo(
@@ -1465,7 +1860,7 @@ async def send_pix_qr_photo(
     verify_cb: str,
     cancel_cb: str,
     item_title: str = "",
-) -> None:
+) -> types.Message:
     """Gera imagem PNG do QR Code PIX (padrão Brazil Key) e envia com Copia e Cola na legenda."""
     buf = io.BytesIO()
     qrcode.make(str(pix_code)).save(buf, format="PNG")
@@ -1478,7 +1873,7 @@ async def send_pix_qr_photo(
         f"🆔 <b>ID da Cobrança:</b> <code>{html.escape(str(pix_id))}</code>\n\n"
         f"📋 <b>PIX Copia e Cola:</b>\n"
         f"<code>{html.escape(str(pix_code))}</code>\n\n"
-        "<i>(Escaneie o QR Code acima ou toque no código para copiar e pagar no app do seu banco!)</i>"
+        "<i>(Escaneie o QR Code acima ou toque no código para copiar e pagar no app do seu banco! Liberação automática após pagamento.)</i>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text=verify_lbl, callback_data=verify_cb)],
@@ -1488,13 +1883,14 @@ async def send_pix_qr_photo(
         await query.message.delete()
     except Exception:
         pass
-    await query.message.answer_photo(
+    sent = await query.message.answer_photo(
         photo=BufferedInputFile(buf.getvalue(), filename="pix.png"),
         caption=caption,
         parse_mode="HTML",
         reply_markup=kb,
     )
     await query.answer()
+    return sent
 
 
 @dp.callback_query(F.data == "shop")
@@ -1521,7 +1917,7 @@ async def cb_shop_whatsapp(query: CallbackQuery):
         "<i>(Todos com estoque ativo e verificação garantida 🟢)</i>\n"
         "━━━━━━━━━━━━━━━━━━━━━━"
     )
-    await query.message.edit_text(text, parse_mode="HTML", reply_markup=whatsapp_countries_kb(page))
+    await _safe_replace_or_answer(query.message, text, reply_markup=whatsapp_countries_kb(page))
     await query.answer()
 
 @dp.callback_query(F.data == "dummy_page")
@@ -1538,7 +1934,7 @@ async def cb_more_services(query: CallbackQuery):
         "Escolha a plataforma para a qual deseja receber SMS de ativação ou use a <b>🔍 Pesquisa</b> para achar qualquer aplicativo na hora:\n"
         "━━━━━━━━━━━━━━━━━━━━━━"
     )
-    await query.message.edit_text(text, parse_mode="HTML", reply_markup=more_services_kb(page))
+    await _safe_replace_or_answer(query.message, text, reply_markup=more_services_kb(page))
     await query.answer()
 
 @dp.callback_query(F.data == "search_service")
@@ -1607,28 +2003,26 @@ async def process_search_query(message: types.Message, state: FSMContext):
 async def cb_buy_whatsapp_select_payment(query: CallbackQuery):
     parts = query.data.split(":")
     country_code = parts[1]
-    price = float(parts[2])
 
     country_info = next((c for c in WHATSAPP_COUNTRIES if c["code"] == country_code), None)
     if country_info and country_info.get("stock", 1) == 0:
         await query.answer("🔴 Este país está temporariamente esgotado (sem estoque)! Selecione um país com indicador verde 🟢.", show_alert=True)
         return
-    c_name = country_info["name"] if country_info else country_code.upper()
-    c_flag = country_info["flag"] if country_info else "🌐"
+    item_title, _, _, price = _resolve_item_spec("whatsapp", country_code)
 
-    u, _ = get_user_or_create(query.from_user.id)
+    u, _ = get_user_or_create(query.from_user.id, query.from_user.username or "")
     text = (
         "🛒 <b>Confirmação do Pedido — Brazil SmS Store</b>\n\n"
-        f"📱 <b>Serviço:</b> WhatsApp {c_flag} {c_name}\n"
+        f"📱 <b>Serviço:</b> {html.escape(item_title)}\n"
         f"💵 <b>Valor da Ativação:</b> R$ {price:.2f}\n"
         f"💰 <b>Seu Saldo em Conta:</b> R$ {u[1]:.2f}\n\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
         "Selecione como deseja realizar o pagamento:"
     )
-    await query.message.edit_text(
+    await _safe_replace_or_answer(
+        query.message,
         text,
-        parse_mode="HTML",
-        reply_markup=payment_options_kb("whatsapp", country_code, price, u[1])
+        reply_markup=payment_options_kb("whatsapp", country_code, price, u[1]),
     )
     await query.answer()
 
@@ -1636,180 +2030,534 @@ async def cb_buy_whatsapp_select_payment(query: CallbackQuery):
 async def cb_buy_item_select_payment(query: CallbackQuery):
     parts = query.data.split(":")
     service = parts[1]
-    price = float(parts[2])
+    item_title, _, _, price = _resolve_item_spec("service", service)
 
-    svc_item = next((s for s in ALL_SERVICES_CATALOG if s["code"] == service), None)
-    s_name = svc_item["name"] if svc_item else service.capitalize()
-    s_icon = svc_item.get("icon", "📱") if svc_item else "📱"
-
-    u, _ = get_user_or_create(query.from_user.id)
+    u, _ = get_user_or_create(query.from_user.id, query.from_user.username or "")
     text = (
         "🛒 <b>Confirmação do Pedido — Brazil SmS Store</b>\n\n"
-        f"📱 <b>Serviço:</b> {s_icon} {s_name} (Brasil 🇧🇷)\n"
+        f"📱 <b>Serviço:</b> {html.escape(item_title)} (Brasil 🇧🇷)\n"
         f"💵 <b>Valor da Ativação:</b> R$ {price:.2f}\n"
         f"💰 <b>Seu Saldo em Conta:</b> R$ {u[1]:.2f}\n\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
         "Selecione como deseja realizar o pagamento:"
     )
-    await query.message.edit_text(
+    await _safe_replace_or_answer(
+        query.message,
         text,
-        parse_mode="HTML",
-        reply_markup=payment_options_kb(service, service, price, u[1])
+        reply_markup=payment_options_kb("service", service, price, u[1]),
     )
     await query.answer()
 
-# --- PROCESSAMENTO DO PAGAMENTO (SALDO OU GATEWAY) ---
+# --- INTEGRAÇÃO ASSÍNCRONA 5SIM, POLLING AUTOMÁTICO & ENTREGA SMS ---
 
-@dp.callback_query(F.data.startswith("pay_order:"))
-async def cb_process_order_payment(query: CallbackQuery):
-    parts = query.data.split(":")
-    gateway = parts[1]
-    service_type = parts[2]
-    item_id = parts[3]
-    price = float(parts[4])
+_ACTIVE_ORDER_POLLERS: Dict[str, asyncio.Task] = {}
 
-    if service_type == "whatsapp":
-        country_info = next((c for c in WHATSAPP_COUNTRIES if c["code"] == item_id), None)
-        item_title = f"WhatsApp {country_info['flag'] if country_info else '🌐'} {country_info['name'] if country_info else item_id.upper()}"
-        api_service = "whatsapp"
-        api_country = item_id
+def _5sim_buy_sync(api_service: str, api_country: str):
+    with FiveSimProvider(api_key=FIVESIM_KEY) as p:
+        return p.buy_number(service=api_service, country=api_country, operator="any")
+
+def _5sim_check_sync(order_id: str):
+    with FiveSimProvider(api_key=FIVESIM_KEY) as p:
+        return p.check_order(order_id)
+
+def _5sim_cancel_sync(order_id: str) -> bool:
+    with FiveSimProvider(api_key=FIVESIM_KEY) as p:
+        return p.cancel_order(order_id)
+
+def _5sim_finish_sync(order_id: str) -> bool:
+    with FiveSimProvider(api_key=FIVESIM_KEY) as p:
+        return p.finish_order(order_id)
+
+def _format_supplier_error(err: Exception, item_title: str) -> str:
+    err_msg = str(err)
+    low = err_msg.lower()
+    if "not enough" in low or "balance" in low:
+        return "Saldo insuficiente temporariamente na conta do fornecedor (5sim.net) para ativar este número."
+    if "no free" in low or "no numbers" in low:
+        return f"Estoque temporariamente esgotado para {item_title} no momento. Tente outro país ou serviço."
+    if "invalid 5sim api key" in low or "401" in low:
+        return "Credencial da API do fornecedor inválida ou expirada."
+    return f"Indisponibilidade temporária do fornecedor: {err_msg[:180]}"
+
+def _build_waiting_sms_kb(order_id: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🔄 Checar SMS", callback_data=f"co:{order_id}")],
+        [InlineKeyboardButton(text="❌ Cancelar e Estornar", callback_data=f"xo:{order_id}")],
+        [InlineKeyboardButton(text="« Voltar à Loja", callback_data="shop")],
+    ])
+
+async def _deliver_sms_to_user(
+    order_id: str,
+    svc_label: str,
+    sms_code: str,
+    sms_text: str,
+    edit_message: Optional[types.Message] = None,
+    chat_id: int = 0,
+) -> bool:
+    """Conclui pedido atomicamente e entrega o código SMS recebido ao cliente."""
+    changed = update_order_completed(order_id, sms_code, sms_text)
+    if not changed:
+        return False
+
+    try:
+        await asyncio.to_thread(_5sim_finish_sync, order_id)
+    except Exception as exc:
+        logging.debug(f"Aviso ao finalizar ordem {order_id} na 5sim: {exc}")
+
+    code_val = sms_code or sms_text or "Código recebido"
+    full_msg = sms_text or code_val
+    delivered_text = (
+        f"🎉 <b>SMS RECEBIDO COM SUCESSO!</b>\n\n"
+        f"🆔 <b>Pedido:</b> <code>{html.escape(str(order_id))}</code>\n"
+        f"🔑 <b>Código de Ativação:</b> <code>{html.escape(str(code_val))}</code>\n"
+        f"📩 <b>Mensagem Completa:</b>\n<code>{html.escape(str(full_msg))}</code>\n\n"
+        "✅ Sua ativação foi concluída com sucesso! Obrigado por comprar na <b>Brazil SmS Store</b>."
+    )
+    kb = InlineKeyboardMarkup(inline_keyboard=[
+        [InlineKeyboardButton(text="🛍️ Comprar Outro Número", callback_data="shop")],
+        [InlineKeyboardButton(text="« Menu Principal", callback_data="back_to_menu")],
+    ])
+    try:
+        if edit_message is not None:
+            await _safe_replace_or_answer(edit_message, delivered_text, reply_markup=kb)
+        elif chat_id:
+            await bot.send_message(chat_id=chat_id, text=delivered_text, parse_mode="HTML", reply_markup=kb)
+    except Exception as exc:
+        logging.error(f"Erro ao entregar mensagem SMS ao chat {chat_id}: {exc}")
+
+    sms_feed = (
+        "⚡ <b>SMS RECEBIDO COM SUCESSO!</b>\n\n"
+        f"📱 <b>Serviço:</b> {html.escape(svc_label.upper())}\n"
+        "🔑 <b>Código Entregue:</b> <i>Recebido com sucesso pelo cliente!</i>\n"
+        "✅ <b>Status:</b> Ativação 100% verificada e concluída!\n\n"
+        "<i>Adquira ativações instantâneas na Brazil SmS Store!</i>"
+    )
+    asyncio.create_task(post_to_feed(sms_feed, alert_type="sale"))
+    return True
+
+async def _refund_expired_order_and_notify(order_id: str, user_id: int, chat_id: int, reason: str) -> None:
+    res = claim_order_refund_atomic(order_id, user_id)
+    if not res:
+        return
+    refund_amt, new_bal = res
+    if not chat_id:
+        return
+    try:
+        await bot.send_message(
+            chat_id=chat_id,
+            text=(
+                f"⏰ <b>Pedido Cancelado & Saldo Estornado</b>\n\n"
+                f"🆔 <b>Pedido:</b> <code>{html.escape(str(order_id))}</code>\n"
+                f"📌 <b>Motivo:</b> {html.escape(reason)}\n"
+                f"💵 <b>Valor Reembolsado:</b> <code>R$ {refund_amt:.2f}</code>\n"
+                f"💰 <b>Novo Saldo:</b> <code>R$ {new_bal:.2f}</code>"
+            ),
+            parse_mode="HTML",
+            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                [InlineKeyboardButton(text="🛍️ Ir para Loja", callback_data="shop")],
+                [InlineKeyboardButton(text="« Menu Principal", callback_data="back_to_menu")],
+            ]),
+        )
+    except Exception as exc:
+        logging.error(f"Erro ao notificar estorno automático da ordem {order_id}: {exc}")
+
+async def _poll_order_sms_loop(order_id: str, user_id: int, chat_id: int, svc_label: str) -> None:
+    """Monitora o pedido na 5sim em background e entrega o SMS ou estorna em timeout (15 min)."""
+    started = time.time()
+    max_wait = 900.0
+    try:
+        while (time.time() - started) < max_wait:
+            delay = 6.0 if (time.time() - started) < 120.0 else 12.0
+            await asyncio.sleep(delay)
+
+            rec = get_order_record(order_id)
+            if not rec or rec["status"] != "PENDING":
+                return
+
+            try:
+                info = await asyncio.to_thread(_5sim_check_sync, order_id)
+            except Exception as exc:
+                logging.debug(f"Polling 5sim ordem {order_id}: {exc}")
+                continue
+
+            if info.sms_code or info.sms_text or info.status == OrderStatus.RECEIVED:
+                await _deliver_sms_to_user(
+                    order_id=order_id,
+                    svc_label=svc_label,
+                    sms_code=info.sms_code or "",
+                    sms_text=info.sms_text or "",
+                    chat_id=chat_id or user_id,
+                )
+                return
+
+            if info.status in (OrderStatus.CANCELED, OrderStatus.TIMEOUT, OrderStatus.BANNED):
+                await _refund_expired_order_and_notify(
+                    order_id=order_id,
+                    user_id=user_id,
+                    chat_id=chat_id or user_id,
+                    reason=f"Ordem encerrada pela operadora ({info.status.value}) sem SMS.",
+                )
+                return
+
+        # Expirou o prazo de 15 min sem SMS -> tentar cancelar na 5sim e estornar
+        rec = get_order_record(order_id)
+        if not rec or rec["status"] != "PENDING":
+            return
+        try:
+            info = await asyncio.to_thread(_5sim_check_sync, order_id)
+            if info.sms_code or info.sms_text or info.status == OrderStatus.RECEIVED:
+                await _deliver_sms_to_user(
+                    order_id=order_id,
+                    svc_label=svc_label,
+                    sms_code=info.sms_code or "",
+                    sms_text=info.sms_text or "",
+                    chat_id=chat_id or user_id,
+                )
+                return
+            cancelled = await asyncio.to_thread(_5sim_cancel_sync, order_id)
+            if cancelled or info.status in (OrderStatus.CANCELED, OrderStatus.TIMEOUT):
+                await _refund_expired_order_and_notify(
+                    order_id=order_id,
+                    user_id=user_id,
+                    chat_id=chat_id or user_id,
+                    reason="Tempo limite de 15 minutos excedido sem recebimento do SMS.",
+                )
+        except Exception as exc:
+            logging.warning(f"Falha ao expirar/cancelar ordem {order_id}: {exc}")
+    finally:
+        _ACTIVE_ORDER_POLLERS.pop(str(order_id), None)
+
+def schedule_order_poller(order_id: str, user_id: int, chat_id: int, svc_label: str) -> None:
+    oid = str(order_id)
+    existing = _ACTIVE_ORDER_POLLERS.get(oid)
+    if existing and not existing.done():
+        return
+    try:
+        _ACTIVE_ORDER_POLLERS[oid] = asyncio.create_task(
+            _poll_order_sms_loop(oid, int(user_id), int(chat_id or user_id), svc_label)
+        )
+    except RuntimeError:
+        pass
+
+async def resume_pending_order_pollers() -> None:
+    """Reagenda polling automático para ordens PENDING recentes após restart do servidor."""
+    for rec in get_recent_pending_orders():
+        schedule_order_poller(
+            order_id=rec["order_id"],
+            user_id=rec["user_id"],
+            chat_id=rec["chat_id"] or rec["user_id"],
+            svc_label=rec["service"],
+        )
+
+async def _execute_order_purchase_and_reply(
+    user_id: int,
+    chat_id: int,
+    service_type: str,
+    item_id: str,
+    price: float,
+    gw_label: str,
+    target_message: Optional[types.Message] = None,
+    paid_via_balance: bool = False,
+) -> tuple[bool, Optional[str]]:
+    """Compra número na 5sim sem bloquear o event loop, grava pedido e inicia polling automático."""
+    item_title, api_service, api_country, _ = _resolve_item_spec(service_type, item_id)
+    svc_label = f"{api_service}_{api_country}"
+    order = await asyncio.to_thread(_5sim_buy_sync, api_service, api_country)
+    oid = str(order.id)
+
+    save_order_record(
+        order_id=oid,
+        user_id=user_id,
+        service_label=svc_label,
+        phone=order.phone,
+        price=price,
+        country=api_country,
+        service_code=api_service,
+        chat_id=chat_id,
+        message_id=target_message.message_id if target_message else 0,
+    )
+
+    _, bal_after, _ = get_user_or_create(user_id)[0]
+    bal_line = f"💰 <b>Saldo Restante:</b> R$ {bal_after:.2f}\n\n" if paid_via_balance else "\n"
+    header = "🎉 <b>Número Adquirido com Sucesso!</b>" if paid_via_balance else "✅ <b>Pagamento Confirmado & Número Liberado!</b>"
+    order_msg = (
+        f"{header}\n\n"
+        f"📱 <b>Número:</b> <code>{html.escape(str(order.phone))}</code>\n"
+        f"🏷️ <b>Serviço:</b> {html.escape(item_title)}\n"
+        f"🆔 <b>ID do Pedido:</b> <code>{html.escape(oid)}</code>\n"
+        f"{bal_line}"
+        "⏳ <b>Aguardando SMS:</b> Insira o número no aplicativo. Assim que o código chegar, ele aparecerá aqui automaticamente.\n"
+        "<i>(Tempo máximo de espera: 15 minutos)</i>"
+    )
+    kb = _build_waiting_sms_kb(oid)
+    if target_message is not None:
+        await _safe_replace_or_answer(target_message, order_msg, reply_markup=kb)
     else:
-        svc_item = next((s for s in ALL_SERVICES_CATALOG if s["code"] == item_id), None)
-        item_title = f"{svc_item.get('icon', '📱') if svc_item else '📱'} {svc_item['name'] if svc_item else item_id.capitalize()}"
-        api_service = item_id
-        api_country = "brazil"
+        await bot.send_message(chat_id=chat_id, text=order_msg, parse_mode="HTML", reply_markup=kb)
 
-    u, _ = get_user_or_create(query.from_user.id)
+    schedule_order_poller(oid, user_id, chat_id, svc_label)
 
-    # 1. Pagamento com Saldo em Conta
+    user_lbl = anonymize_user(user_id)
+    sale_feed = (
+        "🔥 <b>NOVA COMPRA REALIZADA!</b>\n\n"
+        f"👤 <b>Comprador:</b> {user_lbl}\n"
+        f"📱 <b>Produto:</b> [SMS] {html.escape(item_title.upper())}\n"
+        f"💵 <b>Valor:</b> R$ {price:.2f}\n"
+        f"💠 <b>Método:</b> {html.escape(gw_label.upper())}\n"
+        "✅ <b>Status:</b> Número entregue e aguardando SMS!\n\n"
+        "<i>Compre ativações com entrega imediata em nossa loja!</i>"
+    )
+    asyncio.create_task(post_to_feed(sale_feed, alert_type="sale"))
+    return True, oid
+
+# --- PROCESSAMENTO UNIFICADO E IDEMPOTENTE DE PAGAMENTOS (BOTÃO & WEBHOOK) ---
+
+async def _check_gateway_paid(gateway: str, payment_id: str, expected_amount: float) -> bool:
+    if gateway == "pushinpay":
+        token = get_setting("pushinpay_token", "")
+        base_url = get_setting("pushinpay_base_url", "https://api.pushinpay.com.br/api")
+        st = await PushinPayClient(token, base_url).check_pix_status(payment_id)
+        if st.get("status") != "PAID":
+            return False
+        paid_cents = int(st.get("paid_cents", 0) or 0)
+        expected_cents = int(round(expected_amount * 100))
+        return paid_cents == 0 or (paid_cents + 1 >= expected_cents)
+    if gateway == "oasyfy":
+        pub_key = get_setting("oasyfy_public_key", "")
+        sec_key = get_setting("oasyfy_secret_key", "")
+        base_url = get_setting("oasyfy_base_url", "https://app.oasyfy.com/api/v1")
+        st = await OasyfyClient(pub_key, sec_key, base_url).check_pix_status(payment_id)
+        return st.get("status") == "PAID"
+    if gateway == "binance":
+        api_key = get_setting("binance_api_key", "")
+        sec_key = get_setting("binance_secret_key", "")
+        st = await BinancePayClient(api_key, sec_key).query_order(payment_id)
+        return st.get("status") == "PAID"
+    return False
+
+async def fulfill_pending_payment(
+    pp: Dict[str, Any],
+    query: Optional[CallbackQuery] = None,
+) -> str:
+    """Verifica gateway e processa recarga ou compra direta exatamente 1 vez."""
+    gw = pp["gateway"]
+    payment_id = pp["payment_id"]
+    amount = float(pp["amount"])
+    user_id = int(pp["user_id"])
+    kind = pp["kind"]
+    token = pp.get("token", "")
+    chat_id = int(pp.get("chat_id") or user_id)
+    target_msg = query.message if query else None
+
+    is_paid = await _check_gateway_paid(gw, payment_id, amount)
+    if not is_paid:
+        return "PENDING"
+
+    if not claim_payment_atomic(gw, payment_id, user_id, kind, amount, token=token):
+        return "ALREADY_PROCESSED"
+
+    if kind == "topup":
+        new_bal = add_balance(user_id, amount)
+        gw_name = {"pushinpay": "PushinPay", "oasyfy": "Oasyfy", "binance": "Binance Pay"}.get(gw, gw.upper())
+        msg_text = (
+            f"✅ <b>Pagamento Confirmado na {gw_name}!</b>\n\n"
+            f"💵 <b>Valor Creditado:</b> R$ {amount:.2f}\n"
+            f"💰 <b>Novo Saldo:</b> R$ {new_bal:.2f}\n\n"
+            "Acesse a <b>🛍️ Loja</b> e adquira seus números SMS!"
+        )
+        if target_msg is not None:
+            await _safe_replace_or_answer(target_msg, msg_text, reply_markup=main_menu_kb(user_id))
+        else:
+            await bot.send_message(chat_id=chat_id, text=msg_text, parse_mode="HTML", reply_markup=main_menu_kb(user_id))
+
+        user_lbl = anonymize_user(user_id)
+        recharge_feed = (
+            f"💳 <b>RECARGA DE CARTEIRA CONFIRMADA!</b>\n\n"
+            f"👤 <b>Usuário:</b> {user_lbl}\n"
+            f"💵 <b>Valor Creditado:</b> R$ {amount:.2f}\n"
+            f"💠 <b>Método:</b> {gw_name}\n"
+            "✅ <b>Status:</b> Saldo disponível na conta para compras imediatas!\n\n"
+            "<i>Recarregue sua carteira e compre no bot com 1 clique!</i>"
+        )
+        asyncio.create_task(post_to_feed(recharge_feed, alert_type="recharge"))
+        return "FULFILLED"
+
+    # Compra direta: tentar ativar número na 5sim; se falhar, creditar saldo integral
+    service_type = pp.get("service_type", "service")
+    item_id = pp.get("item_id", "")
+    item_title, _, _, _ = _resolve_item_spec(service_type, item_id)
+    try:
+        await _execute_order_purchase_and_reply(
+            user_id=user_id,
+            chat_id=chat_id,
+            service_type=service_type,
+            item_id=item_id,
+            price=amount,
+            gw_label=gw,
+            target_message=target_msg,
+            paid_via_balance=False,
+        )
+        return "FULFILLED"
+    except Exception as exc:
+        new_bal = add_balance(user_id, amount)
+        reason = _format_supplier_error(exc, item_title)
+        err_text = (
+            f"✅ <b>Pagamento de R$ {amount:.2f} Confirmado com Sucesso!</b>\n\n"
+            f"⚠️ <b>Aviso de Ativação ({html.escape(item_title)}):</b> {html.escape(reason)}\n\n"
+            f"💡 <b>Seu dinheiro está 100% seguro:</b> O valor de <b>R$ {amount:.2f}</b> foi creditado na sua carteira "
+            f"(Seu saldo: <code>R$ {new_bal:.2f}</code>).\n\n"
+            "Você pode usar seu saldo na hora para outro país/serviço ou falar com o suporte:"
+        )
+        kb = InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🛍️ Ir para Loja", callback_data="shop")],
+            [InlineKeyboardButton(text="💬 Suporte Oficial", url=f"https://t.me/{SUPPORT_BOT_USERNAME}")],
+        ])
+        if target_msg is not None:
+            await _safe_replace_or_answer(target_msg, err_text, reply_markup=kb)
+        else:
+            await bot.send_message(chat_id=chat_id, text=err_text, parse_mode="HTML", reply_markup=kb)
+        return "CREDITED_FALLBACK"
+
+# --- PROCESSAMENTO DO PAGAMENTO DE PEDIDO (SALDO OU GATEWAY) ---
+
+_GW_CHAR_MAP = {"b": "balance", "p": "pushinpay", "o": "oasyfy", "m": "mercadopago", "n": "binance"}
+_ST_CHAR_MAP = {"w": "whatsapp", "s": "service"}
+
+async def _handle_order_payment(query: CallbackQuery, gateway: str, service_type: str, item_id: str) -> None:
+    item_title, _, _, price = _resolve_item_spec(service_type, item_id)
+    u, _ = get_user_or_create(query.from_user.id, query.from_user.username or "")
+
+    # 1. Pagamento com Saldo em Conta (débito atômico após compra na 5sim, ou reserva atômica com estorno se falhar)
     if gateway == "balance":
-        if u[1] < price:
-            await query.message.edit_text(
+        ok_bal, current_bal = deduct_balance_atomic(query.from_user.id, price)
+        if not ok_bal:
+            await _safe_replace_or_answer(
+                query.message,
                 f"⚠️ <b>Saldo Insuficiente na Carteira!</b>\n\n"
-                f"🛒 <b>Produto:</b> {item_title}\n"
+                f"🛒 <b>Produto:</b> {html.escape(item_title)}\n"
                 f"💵 <b>Preço:</b> R$ {price:.2f}\n"
-                f"💰 <b>Seu Saldo:</b> R$ {u[1]:.2f}\n\n"
+                f"💰 <b>Seu Saldo:</b> R$ {current_bal:.2f}\n\n"
                 "Escolha um dos métodos de pagamento instantâneo abaixo para concluir:",
-                parse_mode="HTML",
-                reply_markup=payment_options_kb(service_type, item_id, price, u[1])
+                reply_markup=payment_options_kb(service_type, item_id, price, current_bal),
             )
             await query.answer()
             return
 
         try:
-            p = FiveSimProvider(api_key=FIVESIM_KEY)
-            order = p.buy_number(service=api_service, country=api_country, operator="any")
-            deduct_balance(query.from_user.id, price)
-            u_new, _ = get_user_or_create(query.from_user.id)
-
-            conn = sqlite3.connect(DB_PATH)
-            cur = conn.cursor()
-            cur.execute("INSERT OR REPLACE INTO orders (order_id, user_id, service, phone, price, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                        (str(order.id), query.from_user.id, f"{api_service}_{api_country}", order.phone, price, "PENDING", datetime.now().isoformat()))
-            conn.commit()
-            conn.close()
-
-            await query.message.edit_text(
-                f"🎉 <b>Número Adquirido com Sucesso!</b>\n\n"
-                f"📱 <b>Número:</b> <code>{order.phone}</code>\n"
-                f"🏷️ <b>Serviço:</b> {item_title}\n"
-                f"🆔 <b>ID do Pedido:</b> <code>{order.id}</code>\n"
-                f"💰 <b>Saldo Restante:</b> R$ {u_new[1]:.2f}\n\n"
-                "⏳ <b>Aguardando SMS:</b> Insira o número no aplicativo. Assim que o código chegar, ele aparecerá aqui automaticamente.\n"
-                "<i>(Tempo máximo de tolerância: 15 minutos)</i>",
-                parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="🔄 Checar SMS", callback_data=f"check_order:{order.id}:{api_service}_{api_country}")],
-                    [InlineKeyboardButton(text="❌ Cancelar e Estornar", callback_data=f"cancel_order:{order.id}:{price}")],
-                    [InlineKeyboardButton(text="« Voltar à Loja", callback_data="shop")]
-                ])
-            )
-            user_lbl = anonymize_user(query.from_user.id, query.from_user.username, query.from_user.full_name)
-            sale_feed = (
-                "🔥 <b>NOVA COMPRA REALIZADA!</b>\n\n"
-                f"👤 <b>Comprador:</b> {user_lbl}\n"
-                f"📱 <b>Produto:</b> [SMS] {item_title.upper()}\n"
-                f"💵 <b>Valor:</b> R$ {price:.2f}\n"
-                "✅ <b>Status:</b> Número entregue e aguardando SMS!\n\n"
-                "<i>Compre ativações com entrega imediata em nossa loja!</i>"
-            )
-            asyncio.create_task(post_to_feed(sale_feed, alert_type="sale"))
-        except Exception as e:
-            err_msg = str(e)
-            if "not enough" in err_msg.lower() or "balance" in err_msg.lower():
-                reason = "A conta da API da 5sim.net está temporariamente sem saldo suficiente (0.00 RUB) para ativar este número no atacado."
-            elif "no free" in err_msg.lower():
-                reason = f"Estoque temporariamente esgotado para {item_title}. Escolha outro país/serviço."
-            else:
-                reason = f"Aviso do fornecedor: {err_msg}"
-
-            await query.message.edit_text(
-                f"⚠️ <b>Não foi possível ativar o número agora!</b>\n\n"
-                f"🛒 <b>Serviço:</b> {item_title}\n"
-                f"📌 <b>Motivo:</b> {reason}\n\n"
-                f"💡 <b>Fique tranquilo:</b> Nenhum centavo foi debitado da sua carteira (Seu saldo: <code>R$ {u[1]:.2f}</code>).",
-                parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="« Voltar à Loja", callback_data="shop")],
-                    [InlineKeyboardButton(text="💬 Suporte Oficial", url=f"https://t.me/{SUPPORT_BOT_USERNAME}")]
-                ])
+            await _execute_order_purchase_and_reply(
+                user_id=query.from_user.id,
+                chat_id=query.message.chat.id,
+                service_type=service_type,
+                item_id=item_id,
+                price=price,
+                gw_label="Saldo",
+                target_message=query.message,
+                paid_via_balance=True,
             )
             await query.answer()
+        except Exception as e:
+            # Devolve saldo reservado caso a 5sim falhe
+            conn = _db_connect()
+            cur = conn.cursor()
+            cur.execute("BEGIN IMMEDIATE")
+            cur.execute(
+                "UPDATE users SET balance = ROUND(balance + ?, 2), total_spent = ROUND(MAX(0.0, total_spent - ?), 2), "
+                "orders_count = MAX(0, orders_count - 1) WHERE user_id = ?",
+                (float(price), float(price), query.from_user.id),
+            )
+            row_b = cur.execute("SELECT balance FROM users WHERE user_id = ?", (query.from_user.id,)).fetchone()
+            conn.commit()
+            conn.close()
+            restored = float(row_b[0]) if row_b else current_bal
 
-    # 2. Pagamento via PushinPay PIX Direto
-    elif gateway == "pushinpay":
+            reason = _format_supplier_error(e, item_title)
+            await _safe_replace_or_answer(
+                query.message,
+                f"⚠️ <b>Não foi possível ativar o número agora!</b>\n\n"
+                f"🛒 <b>Serviço:</b> {html.escape(item_title)}\n"
+                f"📌 <b>Motivo:</b> {html.escape(reason)}\n\n"
+                f"💡 <b>Fique tranquilo:</b> Nenhum centavo foi debitado da sua carteira (Seu saldo: <code>R$ {restored:.2f}</code>).",
+                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                    [InlineKeyboardButton(text="« Voltar à Loja", callback_data="shop")],
+                    [InlineKeyboardButton(text="💬 Suporte Oficial", url=f"https://t.me/{SUPPORT_BOT_USERNAME}")],
+                ]),
+            )
+            await query.answer()
+        return
+
+    # 2. PushinPay PIX Direto (token curto cp:<token> <= 15 bytes)
+    if gateway == "pushinpay":
         token = get_setting("pushinpay_token", "")
         base_url = get_setting("pushinpay_base_url", "https://api.pushinpay.com.br/api")
-        client = PushinPayClient(token, base_url)
-        charge = await client.create_pix_charge(price)
+        charge = await PushinPayClient(token, base_url).create_pix_charge(price)
         if not charge.get("ok"):
             await query.answer(f"Erro PushinPay: {charge.get('error')}", show_alert=True)
             return
 
         pix_id = charge.get("pix_id")
         pix_code = charge.get("copia_e_cola")
-        await send_pix_qr_photo(
+        pay_token = save_pending_payment(
+            user_id=query.from_user.id,
+            kind="direct",
+            gateway="pushinpay",
+            payment_id=pix_id,
+            amount=price,
+            service_type=service_type,
+            item_id=item_id,
+        )
+        sent = await send_pix_qr_photo(
             query=query,
             amount=price,
             pix_code=pix_code,
             pix_id=pix_id,
             gateway_label="PushinPay",
-            verify_cb=f"chk_direct:pushinpay:{pix_id}:{service_type}:{item_id}:{price:.2f}",
+            verify_cb=f"cp:{pay_token}",
             cancel_cb="shop",
             item_title=item_title,
         )
+        attach_pending_payment_msg(pay_token, sent.chat.id, sent.message_id)
+        return
 
-    # 3. Pagamento via Oasyfy PIX Direto
-    elif gateway == "oasyfy":
+    # 3. Oasyfy PIX Direto
+    if gateway == "oasyfy":
         pub_key = get_setting("oasyfy_public_key", "")
         sec_key = get_setting("oasyfy_secret_key", "")
         base_url = get_setting("oasyfy_base_url", "https://app.oasyfy.com/api/v1")
-        client = OasyfyClient(pub_key, sec_key, base_url)
         identifier = f"BSMS_ORD_{query.from_user.id}_{int(time.time())}"
-        charge = await client.create_pix_charge(price, identifier)
+        charge = await OasyfyClient(pub_key, sec_key, base_url).create_pix_charge(price, identifier)
         if not charge.get("ok"):
             await query.answer(f"Erro Oasyfy: {charge.get('error')}", show_alert=True)
             return
 
         pix_id = charge.get("pix_id")
         pix_code = charge.get("copia_e_cola")
-        await send_pix_qr_photo(
+        pay_token = save_pending_payment(
+            user_id=query.from_user.id,
+            kind="direct",
+            gateway="oasyfy",
+            payment_id=pix_id,
+            amount=price,
+            service_type=service_type,
+            item_id=item_id,
+        )
+        sent = await send_pix_qr_photo(
             query=query,
             amount=price,
             pix_code=pix_code,
             pix_id=pix_id,
             gateway_label="Oasyfy",
-            verify_cb=f"chk_direct:oasyfy:{pix_id}:{service_type}:{item_id}:{price:.2f}",
+            verify_cb=f"cp:{pay_token}",
             cancel_cb="shop",
             item_title=item_title,
         )
+        attach_pending_payment_msg(pay_token, sent.chat.id, sent.message_id)
+        return
 
-    # 4. Pagamento via Binance Pay USDT
-    elif gateway == "binance":
+    # 4. Binance Pay USDT
+    if gateway == "binance":
         api_key = get_setting("binance_api_key", "")
         sec_key = get_setting("binance_secret_key", "")
-        client = BinancePayClient(api_key, sec_key)
-        order = await client.create_order(price, query.from_user.id, item_title)
+        order = await BinancePayClient(api_key, sec_key).create_order(price, query.from_user.id, item_title)
         if not order.get("ok"):
             await query.answer(f"Erro Binance: {order.get('error')}", show_alert=True)
             return
@@ -1817,210 +2565,230 @@ async def cb_process_order_payment(query: CallbackQuery):
         order_id = order.get("order_id")
         checkout_url = order.get("checkout_url")
         usdt_amt = order.get("amount_usdt")
+        pay_token = save_pending_payment(
+            user_id=query.from_user.id,
+            kind="direct",
+            gateway="binance",
+            payment_id=order_id,
+            amount=price,
+            service_type=service_type,
+            item_id=item_id,
+        )
         text = (
             "💎 <b>Binance Pay (Cripto USDT) — Ativação de Número</b>\n\n"
-            f"🛒 <b>Produto:</b> {item_title}\n"
+            f"🛒 <b>Produto:</b> {html.escape(item_title)}\n"
             f"💵 <b>Valor:</b> R$ {price:.2f} (~ <code>{usdt_amt:.2f} USDT</code>)\n"
-            f"🆔 <b>Ordem:</b> <code>{order_id}</code>\n\n"
+            f"🆔 <b>Ordem:</b> <code>{html.escape(str(order_id))}</code>\n\n"
             "Clique no botão abaixo para pagar com o App da Binance e depois confirme a liberação do número:"
         )
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🚀 Pagar com Binance App", url=checkout_url)],
-            [InlineKeyboardButton(text="🔄 Já Paguei / Ativar Número", callback_data=f"chk_direct:binance:{order_id}:{service_type}:{item_id}:{price:.2f}")],
-            [InlineKeyboardButton(text="« Cancelar Pedido", callback_data="shop")]
+            [InlineKeyboardButton(text="🔄 Já Paguei / Ativar Número", callback_data=f"cp:{pay_token}")],
+            [InlineKeyboardButton(text="« Cancelar Pedido", callback_data="shop")],
         ])
-        await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+        await _safe_replace_or_answer(query.message, text, reply_markup=kb)
         await query.answer()
+        return
 
-    # 5. Pagamento via Mercado Pago
-    elif gateway == "mercadopago":
-        await query.answer("Gateways Mercado Pago em manutenção. Por favor, selecione PushinPay ou Saldo.", show_alert=True)
+    await query.answer("Gateway selecionado indisponível no momento. Use PushinPay ou Saldo.", show_alert=True)
 
-# --- VERIFICAÇÃO DE PAGAMENTO DIRETO POR GATEWAY & LIBERAÇÃO DO NÚMERO ---
+@dp.callback_query(F.data.startswith("po:"))
+async def cb_process_order_compact(query: CallbackQuery):
+    parts = query.data.split(":", 3)
+    gw = _GW_CHAR_MAP.get(parts[1], parts[1])
+    svc_type = _ST_CHAR_MAP.get(parts[2], "service")
+    item_id = parts[3]
+    await _handle_order_payment(query, gw, svc_type, item_id)
+
+@dp.callback_query(F.data.startswith("pay_order:"))
+async def cb_process_order_payment(query: CallbackQuery):
+    parts = query.data.split(":")
+    await _handle_order_payment(query, parts[1], parts[2], parts[3])
+
+# --- VERIFICAÇÃO UNIFICADA DE PAGAMENTO (TOKEN CURTO & COMPATIBILIDADE) ---
+
+@dp.callback_query(F.data.startswith("cp:"))
+async def cb_check_pending_payment(query: CallbackQuery):
+    token = query.data.split(":", 1)[1]
+    pp = get_pending_payment(token)
+    if not pp:
+        await query.answer("⚠️ Cobrança não encontrada ou expirada.", show_alert=True)
+        return
+    if pp["user_id"] != query.from_user.id:
+        await query.answer("⚠️ Esta cobrança pertence a outro usuário.", show_alert=True)
+        return
+    await query.answer("🔍 Verificando liquidação do pagamento...", show_alert=False)
+    res = await fulfill_pending_payment(pp, query=query)
+    if res == "PENDING":
+        await query.answer("⏳ Pagamento ainda não confirmado. Aguarde alguns segundos e tente novamente.", show_alert=True)
+    elif res == "ALREADY_PROCESSED":
+        await query.answer("✅ Este pagamento já foi processado anteriormente!", show_alert=True)
 
 @dp.callback_query(F.data.startswith("chk_direct:"))
 async def cb_chk_direct_payment(query: CallbackQuery):
     parts = query.data.split(":")
-    gw = parts[1]
-    payment_id = parts[2]
-    service_type = parts[3]
-    item_id = parts[4]
-    price = float(parts[5])
-
+    pp = {
+        "token": "",
+        "user_id": query.from_user.id,
+        "kind": "direct",
+        "gateway": parts[1],
+        "payment_id": parts[2],
+        "service_type": parts[3],
+        "item_id": parts[4],
+        "amount": float(parts[5]),
+        "chat_id": query.message.chat.id,
+    }
     await query.answer("🔍 Verificando liquidação do pagamento...", show_alert=False)
-
-    is_paid = False
-    if gw == "pushinpay":
-        token = get_setting("pushinpay_token", "")
-        base_url = get_setting("pushinpay_base_url", "https://api.pushinpay.com.br/api")
-        client = PushinPayClient(token, base_url)
-        st = await client.check_pix_status(payment_id)
-        is_paid = (st.get("status") == "PAID")
-    elif gw == "oasyfy":
-        pub_key = get_setting("oasyfy_public_key", "")
-        sec_key = get_setting("oasyfy_secret_key", "")
-        base_url = get_setting("oasyfy_base_url", "https://app.oasyfy.com/api/v1")
-        client = OasyfyClient(pub_key, sec_key, base_url)
-        st = await client.check_pix_status(payment_id)
-        is_paid = (st.get("status") == "PAID")
-    elif gw == "binance":
-        api_key = get_setting("binance_api_key", "")
-        sec_key = get_setting("binance_secret_key", "")
-        client = BinancePayClient(api_key, sec_key)
-        st = await client.query_order(payment_id)
-        is_paid = (st.get("status") == "PAID")
-
-    if not is_paid:
+    res = await fulfill_pending_payment(pp, query=query)
+    if res == "PENDING":
         await query.answer("⏳ Pagamento ainda não confirmado. Aguarde alguns instantes e tente novamente.", show_alert=True)
+    elif res == "ALREADY_PROCESSED":
+        await query.answer("✅ Este pagamento já foi processado anteriormente!", show_alert=True)
+
+# --- CHECAR SMS & CANCELAR/ESTORNAR COM TRAVA ATÔMICA ---
+
+async def _handle_check_order(query: CallbackQuery, order_id: str, svc_fallback: str = "") -> None:
+    rec = get_order_record(order_id)
+    if rec and rec["user_id"] != query.from_user.id:
+        await query.answer("⚠️ Este pedido pertence a outro usuário.", show_alert=True)
+        return
+    if rec and rec["status"] == "COMPLETED":
+        await query.answer("✅ Este pedido já foi concluído e o SMS já foi entregue!", show_alert=True)
+        return
+    if rec and rec["status"] == "CANCELLED":
+        await query.answer("❌ Este pedido já foi cancelado e estornado.", show_alert=True)
         return
 
-    # Pagamento confirmado! Tentar ativar o número
-    if service_type == "whatsapp":
-        country_info = next((c for c in WHATSAPP_COUNTRIES if c["code"] == item_id), None)
-        item_title = f"WhatsApp {country_info['flag'] if country_info else '🌐'} {country_info['name'] if country_info else item_id.upper()}"
-        api_service = "whatsapp"
-        api_country = item_id
-    else:
-        svc_item = next((s for s in ALL_SERVICES_CATALOG if s["code"] == item_id), None)
-        item_title = f"{svc_item.get('icon', '📱') if svc_item else '📱'} {svc_item['name'] if svc_item else item_id.capitalize()}"
-        api_service = item_id
-        api_country = "brazil"
-
+    await query.answer("🔍 Consultando SMS na operadora...", show_alert=False)
     try:
-        p = FiveSimProvider(api_key=FIVESIM_KEY)
-        order = p.buy_number(service=api_service, country=api_country, operator="any")
+        info = await asyncio.to_thread(_5sim_check_sync, order_id)
+        svc_label = rec["service"] if rec else (svc_fallback or info.service or "SMS")
+        if info.sms_code or info.sms_text or info.status == OrderStatus.RECEIVED:
+            await _deliver_sms_to_user(
+                order_id=order_id,
+                svc_label=svc_label,
+                sms_code=info.sms_code or "",
+                sms_text=info.sms_text or "",
+                edit_message=query.message,
+                chat_id=query.message.chat.id,
+            )
+            return
 
-        conn = sqlite3.connect(DB_PATH)
-        cur = conn.cursor()
-        cur.execute("INSERT OR REPLACE INTO orders (order_id, user_id, service, phone, price, status, created_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
-                    (str(order.id), query.from_user.id, f"{api_service}_{api_country}", order.phone, price, "PENDING", datetime.now().isoformat()))
-        conn.commit()
-        conn.close()
+        if info.status in (OrderStatus.CANCELED, OrderStatus.TIMEOUT, OrderStatus.BANNED):
+            res = claim_order_refund_atomic(order_id, query.from_user.id)
+            if res:
+                refund_amt, new_bal = res
+                await _safe_replace_or_answer(
+                    query.message,
+                    f"⏰ <b>Pedido Encerrado ({html.escape(info.status.value)}) & Estornado!</b>\n\n"
+                    f"💵 <b>Valor Reembolsado:</b> <code>R$ {refund_amt:.2f}</code>\n"
+                    f"💰 <b>Novo Saldo:</b> <code>R$ {new_bal:.2f}</code>",
+                    reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+                        [InlineKeyboardButton(text="🛍️ Ir para Loja", callback_data="shop")],
+                        [InlineKeyboardButton(text="« Menu Principal", callback_data="back_to_menu")],
+                    ]),
+                )
+            else:
+                await query.answer("⏳ Pedido expirado/cancelado sem SMS.", show_alert=True)
+            return
 
-        await _safe_replace_or_answer(
-            query.message,
-            f"✅ <b>Pagamento Confirmado & Número Liberado!</b>\n\n"
-            f"📱 <b>Número:</b> <code>{order.phone}</code>\n"
-            f"🏷️ <b>Serviço:</b> {item_title}\n"
-            f"🆔 <b>ID do Pedido:</b> <code>{order.id}</code>\n\n"
-            "⏳ <b>Aguardando SMS:</b> Insira o número no app. Assim que o código SMS chegar, ele aparecerá aqui automaticamente.\n"
-            "<i>(Tempo de espera: até 15 minutos)</i>",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🔄 Checar SMS", callback_data=f"check_order:{order.id}:{api_service}_{api_country}")],
-                [InlineKeyboardButton(text="❌ Cancelar e Estornar", callback_data=f"cancel_order:{order.id}:{price}")],
-                [InlineKeyboardButton(text="« Voltar à Loja", callback_data="shop")]
-            ])
-        )
-        user_lbl = anonymize_user(query.from_user.id, query.from_user.username, query.from_user.full_name)
-        sale_feed = (
-            "🔥 <b>NOVA COMPRA REALIZADA!</b>\n\n"
-            f"👤 <b>Comprador:</b> {user_lbl}\n"
-            f"📱 <b>Produto:</b> [SMS] {item_title.upper()}\n"
-            f"💵 <b>Valor:</b> R$ {price:.2f}\n"
-            f"💠 <b>Método:</b> {gw.upper()}\n"
-            "✅ <b>Status:</b> Pago e número entregue!\n\n"
-            "<i>Compre ativações com entrega imediata em nossa loja!</i>"
-        )
-        asyncio.create_task(post_to_feed(sale_feed, alert_type="sale"))
-
+        await query.answer("⏳ Nenhum SMS detectado ainda. Envie o código pelo app — também entregaremos automaticamente assim que chegar!", show_alert=True)
     except Exception as e:
-        new_bal = add_balance(query.from_user.id, price)
-        await _safe_replace_or_answer(
-            query.message,
-            f"✅ <b>Pagamento de R$ {price:.2f} Confirmado com Sucesso!</b>\n\n"
-            "⚠️ <b>Aviso de Ativação:</b> A API de atacado da 5sim.net está temporariamente sem saldo suficiente (0.00 RUB) para entrega imediata do número.\n\n"
-            f"💡 <b>Seu dinheiro está 100% seguro:</b> O valor de <b>R$ {price:.2f}</b> foi creditado na sua carteira (Seu saldo: <code>R$ {new_bal:.2f}</code>).\n\n"
-            "Você pode utilizar seu saldo a qualquer momento ou acionar nosso suporte:",
-            reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                [InlineKeyboardButton(text="🛍️ Ir para Loja", callback_data="shop")],
-                [InlineKeyboardButton(text="💬 Suporte Oficial", url=f"https://t.me/{SUPPORT_BOT_USERNAME}")]
-            ])
-        )
+        await query.answer(f"Status: Aguardando recebimento de SMS ({str(e)[:120]})", show_alert=True)
+
+@dp.callback_query(F.data.startswith("co:"))
+async def cb_check_order_compact(query: CallbackQuery):
+    await _handle_check_order(query, query.data.split(":", 1)[1])
 
 @dp.callback_query(F.data.startswith("check_order:"))
 async def cb_check_order(query: CallbackQuery):
     parts = query.data.split(":")
-    order_id = parts[1]
-    svc = parts[2]
-    await query.answer("🔍 Consultando SMS na operadora...", show_alert=False)
+    await _handle_check_order(query, parts[1], parts[2] if len(parts) > 2 else "")
+
+async def _handle_cancel_order(query: CallbackQuery, order_id: str) -> None:
+    rec = get_order_record(order_id)
+    if not rec:
+        await query.answer("⚠️ Pedido não encontrado para estorno.", show_alert=True)
+        return
+    if rec["user_id"] != query.from_user.id:
+        await query.answer("⚠️ Este pedido pertence a outro usuário.", show_alert=True)
+        return
+    if rec["status"] != "PENDING":
+        await query.answer(f"⚠️ Pedido já está finalizado com status {rec['status']}.", show_alert=True)
+        return
+
+    # Antes de cancelar, confirma na 5sim se o SMS já chegou!
     try:
-        p = FiveSimProvider(api_key=FIVESIM_KEY)
-        info = p.check_order(order_id)
-        if info.sms and len(info.sms) > 0:
-            sms_text = info.sms[0].text
-            code = info.sms[0].code or sms_text
-
-            conn = sqlite3.connect(DB_PATH)
-            cur = conn.cursor()
-            cur.execute("UPDATE orders SET status = 'COMPLETED' WHERE order_id = ?", (order_id,))
-            conn.commit()
-            conn.close()
-
-            await query.message.edit_text(
-                f"🎉 <b>SMS RECEBIDO COM SUCESSO!</b>\n\n"
-                f"🔑 <b>Código de Ativação:</b> <code>{code}</code>\n"
-                f"📩 <b>Mensagem Completa:</b>\n<code>{sms_text}</code>\n\n"
-                "✅ Sua ativação foi concluída com sucesso! Obrigado por comprar na <b>Brazil SmS Store</b>.",
-                parse_mode="HTML",
-                reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-                    [InlineKeyboardButton(text="🛍️ Comprar Outro Número", callback_data="shop")],
-                    [InlineKeyboardButton(text="« Menu Principal", callback_data="back_to_menu")]
-                ])
+        info = await asyncio.to_thread(_5sim_check_sync, order_id)
+        if info.sms_code or info.sms_text or info.status == OrderStatus.RECEIVED:
+            await _deliver_sms_to_user(
+                order_id=order_id,
+                svc_label=rec["service"],
+                sms_code=info.sms_code or "",
+                sms_text=info.sms_text or "",
+                edit_message=query.message,
+                chat_id=query.message.chat.id,
             )
-            sms_feed = (
-                "⚡ <b>SMS RECEBIDO COM SUCESSO!</b>\n\n"
-                f"📱 <b>Serviço:</b> {svc.upper()}\n"
-                "🔑 <b>Código Entregue:</b> <i>Recebido com sucesso pelo cliente!</i>\n"
-                "✅ <b>Status:</b> Ativação 100% verificada e concluída!\n\n"
-                "<i>Adquira ativações instantâneas na Brazil SmS Store!</i>"
-            )
-            asyncio.create_task(post_to_feed(sms_feed, alert_type="sale"))
-        else:
-            await query.answer("⏳ Nenhum SMS detectado ainda. Envie o código pelo app e tente novamente.", show_alert=True)
-    except Exception as e:
-        await query.answer(f"Status: Aguardando recebimento de SMS ({e})", show_alert=True)
+            await query.answer("🎉 O SMS acabou de chegar e foi entregue!", show_alert=True)
+            return
+        already_dead = info.status in (OrderStatus.CANCELED, OrderStatus.TIMEOUT)
+    except Exception as exc:
+        logging.warning(f"Erro ao checar ordem {order_id} antes do cancelamento: {exc}")
+        already_dead = False
+
+    cancelled_on_supplier = already_dead
+    if not cancelled_on_supplier:
+        try:
+            cancelled_on_supplier = await asyncio.to_thread(_5sim_cancel_sync, order_id)
+        except Exception as exc:
+            logging.warning(f"Erro ao cancelar ordem {order_id} na 5sim: {exc}")
+            cancelled_on_supplier = False
+
+    if not cancelled_on_supplier:
+        await query.answer(
+            "⚠️ A operadora 5sim não permitiu o cancelamento agora (SMS em trânsito ou ordem já processada). Clique em 'Checar SMS'.",
+            show_alert=True,
+        )
+        return
+
+    res = claim_order_refund_atomic(order_id, query.from_user.id)
+    if not res:
+        await query.answer("⚠️ Este pedido já foi cancelado ou concluído anteriormente.", show_alert=True)
+        return
+
+    refund_amt, new_bal = res
+    await _safe_replace_or_answer(
+        query.message,
+        f"❌ <b>Pedido Cancelado e Saldo Estornado!</b>\n\n"
+        f"💵 <b>Valor Reembolsado:</b> <code>R$ {refund_amt:.2f}</code>\n"
+        f"💰 <b>Novo Saldo:</b> <code>R$ {new_bal:.2f}</code>\n\n"
+        "O saldo já está disponível na sua carteira para outra compra.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="🛍️ Ir para Loja", callback_data="shop")],
+            [InlineKeyboardButton(text="« Menu Principal", callback_data="back_to_menu")],
+        ]),
+    )
+    await query.answer()
+
+@dp.callback_query(F.data.startswith("xo:"))
+async def cb_cancel_order_compact(query: CallbackQuery):
+    await _handle_cancel_order(query, query.data.split(":", 1)[1])
 
 @dp.callback_query(F.data.startswith("cancel_order:"))
 async def cb_cancel_order(query: CallbackQuery):
-    parts = query.data.split(":")
-    order_id = parts[1]
-    price = float(parts[2])
-    try:
-        p = FiveSimProvider(api_key=FIVESIM_KEY)
-        p.cancel_order(order_id)
-    except Exception:
-        pass
-
-    new_bal = add_balance(query.from_user.id, price)
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("UPDATE orders SET status = 'CANCELLED' WHERE order_id = ?", (order_id,))
-    conn.commit()
-    conn.close()
-
-    await query.message.edit_text(
-        f"❌ <b>Pedido Cancelado e Saldo Estornado!</b>\n\n"
-        f"💵 <b>Valor Reembolsado:</b> <code>R$ {price:.2f}</code>\n"
-        f"💰 <b>Novo Saldo:</b> <code>R$ {new_bal:.2f}</code>\n\n"
-        "O saldo já está disponível na sua carteira para outra compra.",
-        parse_mode="HTML",
-        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🛍️ Ir para Loja", callback_data="shop")],
-            [InlineKeyboardButton(text="« Menu Principal", callback_data="back_to_menu")]
-        ])
-    )
-    await query.answer()
+    await _handle_cancel_order(query, query.data.split(":")[1])
 
 # --- CARTEIRA E RECARGAS ---
 
 @dp.callback_query(F.data == "balance")
 async def cb_balance(query: CallbackQuery):
-    u, _ = get_user_or_create(query.from_user.id)
+    get_user_or_create(query.from_user.id, query.from_user.username or "")
+    u = get_user_profile_data(query.from_user.id)
     min_amt = get_setting("min_topup_amount", "5.0")
     text = (
         "💰 <b>Sua Carteira — Brazil SmS Store</b>\n\n"
         f"💵 <b>Saldo Disponível:</b> <code>R$ {u[1]:.2f}</code>\n"
-        f"📦 <b>Ativações Realizadas:</b> <code>{u[2]}</code>\n\n"
+        f"📦 <b>Ativações Realizadas:</b> <code>{u[3]}</code>\n\n"
         "💳 <b>Recarga Instantânea via PIX ou Cripto:</b>\n"
         f"<i>(Depósito mínimo: R$ {min_amt})</i>\n\n"
         "Selecione um valor abaixo ou escolha outro valor:"
@@ -2030,7 +2798,7 @@ async def cb_balance(query: CallbackQuery):
 
 @dp.callback_query(F.data == "profile")
 async def cb_profile(query: CallbackQuery):
-    u, _ = get_user_or_create(query.from_user.id)
+    u, _ = get_user_or_create(query.from_user.id, query.from_user.username or "")
     text = (
         "👤 <b>Seu Perfil — Brazil SmS Store</b>\n\n"
         f"🆔 <b>ID Telegram:</b> <code>{u[0]}</code>\n"
@@ -2041,9 +2809,9 @@ async def cb_profile(query: CallbackQuery):
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="💰 Recarregar Saldo", callback_data="balance")],
-        [InlineKeyboardButton(text="« Voltar", callback_data="back_to_menu")]
+        [InlineKeyboardButton(text="« Voltar", callback_data="back_to_menu")],
     ])
-    await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await _safe_replace_or_answer(query.message, text, reply_markup=kb)
     await query.answer()
 
 @dp.callback_query(F.data == "rules")
@@ -2057,19 +2825,26 @@ async def cb_rules(query: CallbackQuery):
         "5. <b>Suporte:</b> Atendimento via Inteligência Artificial integrada e equipe humana no @BrazilSmSSuporteBot."
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="« Voltar", callback_data="back_to_menu")]
+        [InlineKeyboardButton(text="« Voltar", callback_data="back_to_menu")],
     ])
-    await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await _safe_replace_or_answer(query.message, text, reply_markup=kb)
     await query.answer()
 
 @dp.callback_query(F.data.startswith("topup:"))
 async def cb_topup_preset(query: CallbackQuery):
     amount = float(query.data.split(":")[1])
+    try:
+        min_amt = float(get_setting("min_topup_amount", "5.0"))
+    except Exception:
+        min_amt = 5.0
+    if amount < min_amt:
+        await query.answer(f"⚠️ O depósito mínimo configurado é R$ {min_amt:.2f}. Escolha outro valor ou digite em 'Outro Valor'.", show_alert=True)
+        return
     text = (
         f"💳 <b>Recarga de Saldo — R$ {amount:.2f}</b>\n\n"
         "Escolha a sua forma de pagamento oficial:"
     )
-    await query.message.edit_text(text, parse_mode="HTML", reply_markup=payment_choice_kb(amount))
+    await _safe_replace_or_answer(query.message, text, reply_markup=payment_choice_kb(amount))
     await query.answer()
 
 @dp.callback_query(F.data == "topup_custom")
@@ -2081,9 +2856,9 @@ async def cb_topup_custom(query: CallbackQuery, state: FSMContext):
         f"<i>(Mínimo: R$ {min_amt}. Exemplo: <code>15.00</code> ou <code>35</code>)</i>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
-        [InlineKeyboardButton(text="⬅️ Cancelar", callback_data="balance")]
+        [InlineKeyboardButton(text="⬅️ Cancelar", callback_data="balance")],
     ])
-    await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await _safe_replace_or_answer(query.message, text, reply_markup=kb)
     await query.answer()
 
 @dp.message(TopUpState.waiting_amount)
@@ -2109,57 +2884,72 @@ async def cb_process_topup_api(query: CallbackQuery):
     method = parts[1]
     amount = float(parts[2])
 
-    if method == "pix":
-        default_pix = get_setting("default_pix_gateway", "pushinpay")
-        if default_pix == "pushinpay":
-            token = get_setting("pushinpay_token", "")
-            base_url = get_setting("pushinpay_base_url", "https://api.pushinpay.com.br/api")
-            client = PushinPayClient(token, base_url)
-            charge = await client.create_pix_charge(amount)
-            if not charge.get("ok"):
-                await query.answer(f"Erro PushinPay: {charge.get('error')}", show_alert=True)
-                return
+    gw = get_setting("default_pix_gateway", "pushinpay") if method == "pix" else method
 
-            pix_id = charge.get("pix_id")
-            pix_code = charge.get("copia_e_cola")
-            await send_pix_qr_photo(
-                query=query,
-                amount=amount,
-                pix_code=pix_code,
-                pix_id=pix_id,
-                gateway_label="PushinPay",
-                verify_cb=f"chk_pushin:{pix_id}:{amount}",
-                cancel_cb="balance",
-            )
+    if gw == "pushinpay":
+        token = get_setting("pushinpay_token", "")
+        base_url = get_setting("pushinpay_base_url", "https://api.pushinpay.com.br/api")
+        charge = await PushinPayClient(token, base_url).create_pix_charge(amount)
+        if not charge.get("ok"):
+            await query.answer(f"Erro PushinPay: {charge.get('error')}", show_alert=True)
+            return
 
-        elif default_pix == "oasyfy":
-            pub_key = get_setting("oasyfy_public_key", "")
-            sec_key = get_setting("oasyfy_secret_key", "")
-            base_url = get_setting("oasyfy_base_url", "https://app.oasyfy.com/api/v1")
-            client = OasyfyClient(pub_key, sec_key, base_url)
-            identifier = f"BSMS_{query.from_user.id}_{int(time.time())}"
-            charge = await client.create_pix_charge(amount, identifier)
-            if not charge.get("ok"):
-                await query.answer(f"Erro Oasyfy: {charge.get('error')}", show_alert=True)
-                return
+        pix_id = charge.get("pix_id")
+        pix_code = charge.get("copia_e_cola")
+        pay_token = save_pending_payment(
+            user_id=query.from_user.id,
+            kind="topup",
+            gateway="pushinpay",
+            payment_id=pix_id,
+            amount=amount,
+        )
+        sent = await send_pix_qr_photo(
+            query=query,
+            amount=amount,
+            pix_code=pix_code,
+            pix_id=pix_id,
+            gateway_label="PushinPay",
+            verify_cb=f"cp:{pay_token}",
+            cancel_cb="balance",
+        )
+        attach_pending_payment_msg(pay_token, sent.chat.id, sent.message_id)
+        return
 
-            pix_id = charge.get("pix_id")
-            pix_code = charge.get("copia_e_cola")
-            await send_pix_qr_photo(
-                query=query,
-                amount=amount,
-                pix_code=pix_code,
-                pix_id=pix_id,
-                gateway_label="Oasyfy",
-                verify_cb=f"chk_oasyfy:{pix_id}:{amount}",
-                cancel_cb="balance",
-            )
+    if gw == "oasyfy":
+        pub_key = get_setting("oasyfy_public_key", "")
+        sec_key = get_setting("oasyfy_secret_key", "")
+        base_url = get_setting("oasyfy_base_url", "https://app.oasyfy.com/api/v1")
+        identifier = f"BSMS_{query.from_user.id}_{int(time.time())}"
+        charge = await OasyfyClient(pub_key, sec_key, base_url).create_pix_charge(amount, identifier)
+        if not charge.get("ok"):
+            await query.answer(f"Erro Oasyfy: {charge.get('error')}", show_alert=True)
+            return
 
-    elif method == "binance":
+        pix_id = charge.get("pix_id")
+        pix_code = charge.get("copia_e_cola")
+        pay_token = save_pending_payment(
+            user_id=query.from_user.id,
+            kind="topup",
+            gateway="oasyfy",
+            payment_id=pix_id,
+            amount=amount,
+        )
+        sent = await send_pix_qr_photo(
+            query=query,
+            amount=amount,
+            pix_code=pix_code,
+            pix_id=pix_id,
+            gateway_label="Oasyfy",
+            verify_cb=f"cp:{pay_token}",
+            cancel_cb="balance",
+        )
+        attach_pending_payment_msg(pay_token, sent.chat.id, sent.message_id)
+        return
+
+    if gw == "binance":
         api_key = get_setting("binance_api_key", "")
         sec_key = get_setting("binance_secret_key", "")
-        client = BinancePayClient(api_key, sec_key)
-        order = await client.create_order(amount, query.from_user.id, "Recarga de Saldo")
+        order = await BinancePayClient(api_key, sec_key).create_order(amount, query.from_user.id, "Recarga de Saldo")
         if not order.get("ok"):
             await query.answer(f"Erro Binance: {order.get('error')}", show_alert=True)
             return
@@ -2167,121 +2957,83 @@ async def cb_process_topup_api(query: CallbackQuery):
         order_id = order.get("order_id")
         checkout_url = order.get("checkout_url")
         usdt_amt = order.get("amount_usdt")
-
+        pay_token = save_pending_payment(
+            user_id=query.from_user.id,
+            kind="topup",
+            gateway="binance",
+            payment_id=order_id,
+            amount=amount,
+        )
         text = (
             "💎 <b>Binance Pay (Cripto USDT)</b>\n\n"
             f"💵 <b>Valor:</b> R$ {amount:.2f} (~ <code>{usdt_amt:.2f} USDT</code>)\n"
-            f"🆔 <b>Ordem:</b> <code>{order_id}</code>\n\n"
+            f"🆔 <b>Ordem:</b> <code>{html.escape(str(order_id))}</code>\n\n"
             "Clique no botão abaixo para pagar direto pelo aplicativo da Binance:"
         )
         kb = InlineKeyboardMarkup(inline_keyboard=[
             [InlineKeyboardButton(text="🚀 Pagar com Binance App", url=checkout_url)],
-            [InlineKeyboardButton(text="🔄 Já Paguei / Verificar", callback_data=f"chk_binance:{order_id}:{amount}")],
-            [InlineKeyboardButton(text="« Cancelar", callback_data="balance")]
+            [InlineKeyboardButton(text="🔄 Já Paguei / Verificar", callback_data=f"cp:{pay_token}")],
+            [InlineKeyboardButton(text="« Cancelar", callback_data="balance")],
         ])
-        await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+        await _safe_replace_or_answer(query.message, text, reply_markup=kb)
         await query.answer()
 
 @dp.callback_query(F.data.startswith("chk_pushin:"))
 async def cb_chk_pushin(query: CallbackQuery):
     parts = query.data.split(":")
-    pix_id = parts[1]
-    amount = float(parts[2])
-    token = get_setting("pushinpay_token", "")
-    base_url = get_setting("pushinpay_base_url", "https://api.pushinpay.com.br/api")
-    client = PushinPayClient(token, base_url)
-
+    pp = {
+        "token": "",
+        "user_id": query.from_user.id,
+        "kind": "topup",
+        "gateway": "pushinpay",
+        "payment_id": parts[1],
+        "amount": float(parts[2]),
+        "chat_id": query.message.chat.id,
+    }
     await query.answer("🔍 Verificando liquidação na PushinPay...", show_alert=False)
-    status_data = await client.check_pix_status(pix_id)
-    if status_data.get("status") == "PAID":
-        new_bal = add_balance(query.from_user.id, amount)
-        await _safe_replace_or_answer(
-            query.message,
-            f"✅ <b>Pagamento Confirmado na PushinPay!</b>\n\n"
-            f"💵 <b>Valor Creditado:</b> R$ {amount:.2f}\n"
-            f"💰 <b>Novo Saldo:</b> R$ {new_bal:.2f}\n\n"
-            "Acesse a <b>🛍️ Loja</b> e adquira seus números SMS!",
-            reply_markup=main_menu_kb(query.from_user.id)
-        )
-        user_lbl = anonymize_user(query.from_user.id, query.from_user.username, query.from_user.full_name)
-        recharge_feed = (
-            "💳 <b>RECARGA DE CARTEIRA CONFIRMADA!</b>\n\n"
-            f"👤 <b>Usuário:</b> {user_lbl}\n"
-            f"💵 <b>Valor Creditado:</b> R$ {amount:.2f}\n"
-            "💠 <b>Método:</b> PIX Instantâneo (PushinPay)\n"
-            "✅ <b>Status:</b> Saldo disponível na conta para compras imediatas!\n\n"
-            "<i>Recarregue sua carteira e compre no bot com 1 clique!</i>"
-        )
-        asyncio.create_task(post_to_feed(recharge_feed, alert_type="recharge"))
-    else:
+    res = await fulfill_pending_payment(pp, query=query)
+    if res == "PENDING":
         await query.answer("⏳ Pagamento ainda não detectado na PushinPay. Tente em alguns segundos.", show_alert=True)
+    elif res == "ALREADY_PROCESSED":
+        await query.answer("✅ Esta recarga já foi creditada anteriormente!", show_alert=True)
 
 @dp.callback_query(F.data.startswith("chk_oasyfy:"))
 async def cb_chk_oasyfy(query: CallbackQuery):
     parts = query.data.split(":")
-    pix_id = parts[1]
-    amount = float(parts[2])
-    pub_key = get_setting("oasyfy_public_key", "")
-    sec_key = get_setting("oasyfy_secret_key", "")
-    base_url = get_setting("oasyfy_base_url", "https://app.oasyfy.com/api/v1")
-    client = OasyfyClient(pub_key, sec_key, base_url)
-
+    pp = {
+        "token": "",
+        "user_id": query.from_user.id,
+        "kind": "topup",
+        "gateway": "oasyfy",
+        "payment_id": parts[1],
+        "amount": float(parts[2]),
+        "chat_id": query.message.chat.id,
+    }
     await query.answer("🔍 Verificando liquidação na Oasyfy...", show_alert=False)
-    status_data = await client.check_pix_status(pix_id)
-    if status_data.get("status") == "PAID":
-        new_bal = add_balance(query.from_user.id, amount)
-        await _safe_replace_or_answer(
-            query.message,
-            f"✅ <b>Pagamento Confirmado na Oasyfy!</b>\n\n"
-            f"💵 <b>Valor Creditado:</b> R$ {amount:.2f}\n"
-            f"💰 <b>Novo Saldo:</b> R$ {new_bal:.2f}\n\n"
-            "Seus créditos já estão disponíveis!",
-            reply_markup=main_menu_kb(query.from_user.id)
-        )
-        user_lbl = anonymize_user(query.from_user.id, query.from_user.username, query.from_user.full_name)
-        recharge_feed = (
-            "💳 <b>RECARGA DE CARTEIRA CONFIRMADA!</b>\n\n"
-            f"👤 <b>Usuário:</b> {user_lbl}\n"
-            f"💵 <b>Valor Creditado:</b> R$ {amount:.2f}\n"
-            "💠 <b>Método:</b> PIX Instantâneo (Oasyfy)\n"
-            "✅ <b>Status:</b> Saldo disponível na conta para compras imediatas!\n\n"
-            "<i>Recarregue sua carteira e compre no bot com 1 clique!</i>"
-        )
-        asyncio.create_task(post_to_feed(recharge_feed, alert_type="recharge"))
-    else:
+    res = await fulfill_pending_payment(pp, query=query)
+    if res == "PENDING":
         await query.answer("⏳ Pagamento ainda não detectado na Oasyfy. Tente em alguns segundos.", show_alert=True)
+    elif res == "ALREADY_PROCESSED":
+        await query.answer("✅ Esta recarga já foi creditada anteriormente!", show_alert=True)
 
 @dp.callback_query(F.data.startswith("chk_binance:"))
 async def cb_chk_binance(query: CallbackQuery):
     parts = query.data.split(":")
-    order_id = parts[1]
-    amount = float(parts[2])
-    api_key = get_setting("binance_api_key", "")
-    sec_key = get_setting("binance_secret_key", "")
-    client = BinancePayClient(api_key, sec_key)
-
+    pp = {
+        "token": "",
+        "user_id": query.from_user.id,
+        "kind": "topup",
+        "gateway": "binance",
+        "payment_id": parts[1],
+        "amount": float(parts[2]),
+        "chat_id": query.message.chat.id,
+    }
     await query.answer("🔍 Verificando liquidação na Binance Pay...", show_alert=False)
-    status_data = await client.query_order(order_id)
-    if status_data.get("status") == "PAID":
-        new_bal = add_balance(query.from_user.id, amount)
-        await query.message.edit_text(
-            f"✅ <b>Pagamento Confirmado na Binance Pay!</b>\n\n"
-            f"💵 <b>Valor Creditado:</b> R$ {amount:.2f}\n"
-            f"💰 <b>Novo Saldo:</b> R$ {new_bal:.2f}\n\n"
-            "Seus créditos já estão disponíveis!",
-            parse_mode="HTML",
-            reply_markup=main_menu_kb(query.from_user.id)
-        )
-        user_lbl = anonymize_user(query.from_user.id, query.from_user.username, query.from_user.full_name)
-        recharge_feed = (
-            "💎 <b>RECARGA CRIPTO CONFIRMADA (BINANCE PAY)!</b>\n\n"
-            f"👤 <b>Usuário:</b> {user_lbl}\n"
-            f"💵 <b>Valor Creditado:</b> R$ {amount:.2f}\n"
-            "✅ <b>Status:</b> Saldo liberado com sucesso!"
-        )
-        asyncio.create_task(post_to_feed(recharge_feed, alert_type="recharge"))
-    else:
+    res = await fulfill_pending_payment(pp, query=query)
+    if res == "PENDING":
         await query.answer("⏳ Ordem ainda pendente na Binance. Tente após a confirmação.", show_alert=True)
+    elif res == "ALREADY_PROCESSED":
+        await query.answer("✅ Esta recarga já foi creditada anteriormente!", show_alert=True)
 
 # --- PAINEL DO ADMIN AVANÇADO ---
 
@@ -2635,7 +3387,7 @@ async def process_adm_sub_balance(message: types.Message, state: FSMContext):
         await message.answer("⚠️ ID ou valor inválido.")
         return
 
-    deduct_balance(target_id, amount)
+    deduct_balance(target_id, amount, count_as_order=False)
     u_info, _ = get_user_or_create(target_id)
     await state.clear()
     await message.answer(
@@ -2758,13 +3510,13 @@ async def cb_adm_plus_500_usd(query: CallbackQuery, state: FSMContext):
     await cb_admin_panel(query, state)
 
 @dp.callback_query(F.data == "adm_plus_1000_usd")
-async def cb_adm_plus_1000_usd(query: CallbackQuery):
+async def cb_adm_plus_1000_usd(query: CallbackQuery, state: FSMContext):
     if query.from_user.id != ADMIN_ID:
         return
     set_setting("pricing_mode", "usd_1000")
     usd = get_setting("usd_to_brl_rate", "5.80")
     await query.answer(f"💵 Margem de +1000% com cotação USD (R$ {usd}) aplicada!", show_alert=True)
-    await cb_admin_panel(query, FSMContext(storage=dp.storage, key=query.message.chat.id))
+    await cb_admin_panel(query, state)
 
 @dp.callback_query(F.data == "adm_edit_one")
 async def cb_adm_edit_one(query: CallbackQuery, state: FSMContext):
@@ -2804,26 +3556,78 @@ async def process_adm_edit_item(message: types.Message, state: FSMContext):
     except ValueError:
         await message.answer("⚠️ Preço inválido. Tente novamente:")
 
+async def sync_catalog_from_5sim_api() -> dict[str, int]:
+    """Sincroniza preços USD e estoques reais da API pública 5sim para os catálogos em memória."""
+    global WHATSAPP_COUNTRIES, ALL_SERVICES_CATALOG, BRAZIL_SERVICES
+    usd_rate = get_usd_rate()
+    updated_br = 0
+    updated_wa = 0
+
+    async with httpx.AsyncClient(timeout=15.0) as client:
+        r_br = await client.get("https://5sim.net/v1/guest/products/brazil/any")
+        if r_br.status_code == 200:
+            br_live = r_br.json()
+            if isinstance(br_live, dict):
+                for slug, info in br_live.items():
+                    if not isinstance(info, dict):
+                        continue
+                    qty = int(info.get("Qty", info.get("qty", 0)) or 0)
+                    price = float(info.get("Price", info.get("price", 0.0)) or 0.0)
+                    if price > 0:
+                        BRAZIL_SERVICES[slug] = {
+                            "cost_usd": price,
+                            "cost_brl_supplier": round(price * usd_rate, 2),
+                            "stock": qty,
+                        }
+                        updated_br += 1
+                for item in ALL_SERVICES_CATALOG:
+                    live = BRAZIL_SERVICES.get(item.get("code", ""))
+                    if live:
+                        item["cost_usd"] = live["cost_usd"]
+                        item["cost_brl_supplier"] = live["cost_brl_supplier"]
+                        item["stock"] = live["stock"]
+
+        r_wa = await client.get("https://5sim.net/v1/guest/prices", params={"product": "whatsapp"})
+        if r_wa.status_code == 200:
+            wa_live = r_wa.json()
+            if isinstance(wa_live, dict):
+                for c in WHATSAPP_COUNTRIES:
+                    c_data = wa_live.get(c["code"], {})
+                    wa_ops = c_data.get("whatsapp", {}) if isinstance(c_data, dict) else {}
+                    if isinstance(wa_ops, dict) and wa_ops:
+                        tot_stock = 0
+                        min_cost = None
+                        for op_stats in wa_ops.values():
+                            if not isinstance(op_stats, dict):
+                                continue
+                            cnt = int(op_stats.get("count", 0) or 0)
+                            cst = float(op_stats.get("cost", 0.0) or 0.0)
+                            tot_stock += cnt
+                            if cnt > 0 and cst > 0 and (min_cost is None or cst < min_cost):
+                                min_cost = cst
+                        c["stock"] = tot_stock
+                        if min_cost is not None:
+                            c["cost_usd"] = min_cost
+                            c["cost_brl_supplier"] = round(min_cost * usd_rate, 2)
+                        updated_wa += 1
+
+    return {"updated_br": updated_br, "updated_wa": updated_wa}
+
 @dp.callback_query(F.data == "adm_sync_api")
 async def cb_adm_sync_api(query: CallbackQuery):
     if query.from_user.id != ADMIN_ID:
         return
-    await query.answer("🔄 Sincronizando catálogo completo com a API oficial da 5sim...", show_alert=False)
+    await query.answer("🔄 Sincronizando catálogo ao vivo com a API 5sim...", show_alert=False)
     try:
-        global WHATSAPP_COUNTRIES, ALL_SERVICES_CATALOG, BRAZIL_SERVICES
-        sup = get_supplier_profile()
+        sup = await asyncio.to_thread(get_supplier_profile)
         bal_text = f"{sup['balance_rub']:.2f} RUB (~R$ {sup['balance_brl']:.2f}) [Conta: {sup.get('email', 'N/A')}]" if sup.get("success") else "N/A"
-
-        # Recarregar arquivos JSON sincronizados
-        WHATSAPP_COUNTRIES = load_whatsapp_countries()
-        ALL_SERVICES_CATALOG = load_all_services()
-        BRAZIL_SERVICES = load_brazil_services()
+        stats = await sync_catalog_from_5sim_api()
 
         sync_report = (
-            "✅ <b>Sincronização 5sim Concluída!</b>\n\n"
-            f"🌐 <b>WhatsApp:</b> <code>{len(WHATSAPP_COUNTRIES)} Países</code> atualizados com custos em USD ao vivo.\n"
-            f"📦 <b>Serviços Gerais:</b> <code>{len(ALL_SERVICES_CATALOG)} Apps</code> atualizados.\n"
-            f"🇧🇷 <b>Serviços Brasil:</b> <code>{len(BRAZIL_SERVICES)} Apps</code> com estoque e preço oficial.\n"
+            "✅ <b>Sincronização 5sim Ao Vivo Concluída!</b>\n\n"
+            f"🌐 <b>WhatsApp:</b> <code>{stats['updated_wa']}/{len(WHATSAPP_COUNTRIES)} Países</code> atualizados da API 5sim.\n"
+            f"🇧🇷 <b>Serviços Brasil:</b> <code>{stats['updated_br']} Apps</code> atualizados da API 5sim.\n"
+            f"📦 <b>Catálogo Geral:</b> <code>{len(ALL_SERVICES_CATALOG)} Apps</code> sincronizados.\n"
             f"💵 <b>Saldo 5sim:</b> <code>{bal_text}</code>"
         )
         await query.message.answer(

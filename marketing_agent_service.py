@@ -119,10 +119,10 @@ def _load_pricing_context() -> dict:
         except Exception:
             pass
         try:
-            for item_key, price in cur.execute("SELECT item_key, price FROM custom_prices").fetchall():
+            for item_key, price in cur.execute("SELECT service, price FROM custom_prices").fetchall():
                 ctx["custom_prices"][item_key] = float(price)
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug(f"custom_prices read skipped: {exc}")
         conn.close()
     except Exception as e:
         logger.warning(f"Erro ao ler contexto de preços do banco: {e}")
