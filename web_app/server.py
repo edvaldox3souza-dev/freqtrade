@@ -17,7 +17,7 @@ import shutil
 import sys
 from pathlib import Path
 
-from aiogram.types import BotCommand, Update
+from aiogram.types import BotCommand, MenuButtonWebApp, Update, WebAppInfo
 from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
@@ -79,6 +79,14 @@ async def _register_webhooks_and_commands() -> None:
         ])
     except Exception as e:
         logger.warning(f"Aviso ao registrar comandos do bot principal: {e}")
+
+    try:
+        await bot_service.bot.set_chat_menu_button(
+            menu_button=MenuButtonWebApp(text="🌐 Loja Web", web_app=WebAppInfo(url=base_url))
+        )
+        logger.info(f"✅ Botão Menu WebApp configurado para: {base_url}")
+    except Exception as e:
+        logger.warning(f"Aviso ao configurar MenuButtonWebApp: {e}")
 
     await bot_service.bot.set_webhook(
         url=main_wh,

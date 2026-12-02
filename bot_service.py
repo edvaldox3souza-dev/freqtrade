@@ -20,7 +20,7 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import (
     InlineKeyboardMarkup, InlineKeyboardButton, CallbackQuery,
-    ReplyKeyboardMarkup, KeyboardButton, BotCommand
+    ReplyKeyboardMarkup, KeyboardButton, BotCommand, WebAppInfo
 )
 
 from fastrecvsms.providers.fivesim import FiveSimProvider
@@ -748,10 +748,11 @@ def main_menu_kb(user_id: int) -> InlineKeyboardMarkup:
 def persistent_menu_kb(user_id: int) -> ReplyKeyboardMarkup:
     """Retorna o teclado fixado permanentemente no rodapé da conversa (is_persistent=True)."""
     u_lang = get_user_language(user_id)
+    web_btn_kw = {"web_app": WebAppInfo(url=WEBSITE_URL)} if WEBSITE_URL.startswith("https://") else {}
     if u_lang == "en-US":
         keyboard = [
             [KeyboardButton(text="🛍️ Number Store"), KeyboardButton(text="💰 My Wallet")],
-            [KeyboardButton(text="🌐 Access Web Store"), KeyboardButton(text="🔑 Licenses & Key")],
+            [KeyboardButton(text="🌐 Access Web Store", **web_btn_kw), KeyboardButton(text="🔑 Licenses & Key")],
             [KeyboardButton(text="👤 My Profile"), KeyboardButton(text="💬 Official Support")],
             [KeyboardButton(text="📜 Rules & Terms"), KeyboardButton(text="📢 Official Channel")]
         ]
@@ -759,7 +760,7 @@ def persistent_menu_kb(user_id: int) -> ReplyKeyboardMarkup:
     else:
         keyboard = [
             [KeyboardButton(text="🛍️ Loja de Números"), KeyboardButton(text="💰 Minha Carteira")],
-            [KeyboardButton(text="🌐 Acessar Loja Web"), KeyboardButton(text="🔑 Licenças & Key")],
+            [KeyboardButton(text="🌐 Acessar Loja Web", **web_btn_kw), KeyboardButton(text="🔑 Licenças & Key")],
             [KeyboardButton(text="👤 Meu Perfil"), KeyboardButton(text="💬 Suporte Oficial")],
             [KeyboardButton(text="📜 Regras & Termos"), KeyboardButton(text="📢 Canal Oficial")]
         ]
@@ -772,6 +773,23 @@ def persistent_menu_kb(user_id: int) -> ReplyKeyboardMarkup:
         one_time_keyboard=False,
         input_field_placeholder=placeholder
     )
+
+
+def balance_kb() -> InlineKeyboardMarkup:
+    """Teclado inline reutilizável de recarga da carteira."""
+    return InlineKeyboardMarkup(inline_keyboard=[
+        [
+            InlineKeyboardButton(text="🟢 R$ 5,00", callback_data="topup:5"),
+            InlineKeyboardButton(text="🔵 R$ 10,00", callback_data="topup:10"),
+            InlineKeyboardButton(text="🟣 R$ 20,00", callback_data="topup:20")
+        ],
+        [
+            InlineKeyboardButton(text="🟠 R$ 50,00", callback_data="topup:50"),
+            InlineKeyboardButton(text="💎 R$ 100,00", callback_data="topup:100"),
+            InlineKeyboardButton(text="✏️ Outro Valor", callback_data="topup_custom")
+        ],
+        [InlineKeyboardButton(text="« Voltar ao Menu", callback_data="back_to_menu")]
+    ])
 
 def shop_kb() -> InlineKeyboardMarkup:
     def get_svc_info(code: str, default_usd: float) -> tuple[float, str]:
@@ -1951,20 +1969,7 @@ async def cb_balance(query: CallbackQuery):
         f"<i>(Depósito mínimo: R$ {min_amt})</i>\n\n"
         "Selecione um valor abaixo ou escolha outro valor:"
     )
-    kb = InlineKeyboardMarkup(inline_keyboard=[
-        [
-            InlineKeyboardButton(text="🟢 R$ 5,00", callback_data="topup:5"),
-            InlineKeyboardButton(text="🔵 R$ 10,00", callback_data="topup:10"),
-            InlineKeyboardButton(text="🟣 R$ 20,00", callback_data="topup:20")
-        ],
-        [
-            InlineKeyboardButton(text="🟠 R$ 50,00", callback_data="topup:50"),
-            InlineKeyboardButton(text="💎 R$ 100,00", callback_data="topup:100"),
-            InlineKeyboardButton(text="✏️ Outro Valor", callback_data="topup_custom")
-        ],
-        [InlineKeyboardButton(text="« Voltar ao Menu", callback_data="back_to_menu")]
-    ])
-    await query.message.edit_text(text, parse_mode="HTML", reply_markup=kb)
+    await query.message.edit_text(text, parse_mode="HTML", reply_markup=balance_kb())
     await query.answer()
 
 @dp.callback_query(F.data == "profile")
