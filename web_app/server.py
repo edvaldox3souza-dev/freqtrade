@@ -1,51 +1,228 @@
 """
-Servidor Web Oficial e PWA — Brazil SmS
-Exibe os itens e estoques 100% reais do bot e fornece instalação PWA automática.
+Servidor Web Oficial, PWA & Gateway Webhook Unificado — Brazil SmS Store
+Executa em um único processo assíncrono resiliente no Render:
+  - Loja Web PWA + Catálogo ao Vivo 5sim (/ , /api/whatsapp, /api/services)
+  - Webhook Oficial @BrazilSmSOfficialBot (/webhook/main)
+  - Webhook Suporte IA @BrazilSmSSuporteBot (/webhook/support)
+  - Agente Autônomo de Marketing + Keep-Alive & Webhook Guard 24/7
 """
 
-import os
+import asyncio
+from contextlib import asynccontextmanager
+import hmac
 import json
-from fastapi import FastAPI
-from fastapi.staticfiles import StaticFiles
+import logging
+import os
+import shutil
+import sys
+from pathlib import Path
+
+from aiogram.types import BotCommand, Update
+from fastapi import FastAPI, Header, HTTPException, Request
 from fastapi.responses import FileResponse, JSONResponse
+from fastapi.staticfiles import StaticFiles
+import httpx
 import uvicorn
 
-app = FastAPI(title="Brazil SmS Web App", version="1.0.0")
+BASE_DIR = Path(__file__).resolve().parent.parent
+if str(BASE_DIR) not in sys.path:
+    sys.path.insert(0, str(BASE_DIR))
 
-BASE_DIR = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-STATIC_DIR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "static")
-WA_PATH = os.path.join(BASE_DIR, "5sim_whatsapp_countries.json")
-BR_PATH = os.path.join(BASE_DIR, "5sim_brazil_services.json")
+DATA_DIR = Path(os.getenv("DATA_DIR", str(BASE_DIR / "data")))
+DATA_DIR.mkdir(parents=True, exist_ok=True)
+for cfg_name in ("marketing_config.json", "marketing_history.json"):
+    src = BASE_DIR / cfg_name
+    dst = DATA_DIR / cfg_name
+    if src.exists() and not dst.exists():
+        shutil.copy2(src, dst)
 
-# Servir arquivos estáticos
-app.mount("/static", StaticFiles(directory=STATIC_DIR), name="static")
+import bot_service  # noqa: E402
+import support_service  # noqa: E402
+
+logging.basicConfig(level=logging.INFO, format="%(asctime)s [%(levelname)s] %(name)s: %(message)s")
+logger = logging.getLogger("brazil_sms_unified")
+
+STATIC_DIR = Path(__file__).resolve().parent / "static"
+WA_PATH = BASE_DIR / "5sim_whatsapp_countries.json"
+BR_PATH = BASE_DIR / "5sim_brazil_services.json"
+
+WEBHOOK_SECRET = os.getenv("TELEGRAM_WEBHOOK_SECRET", "brazilsms_webhook_guard_2026_secret").strip()
+
+
+def _public_base_url() -> str:
+    return (
+        os.getenv("WEBSITE_URL")
+        or os.getenv("RENDER_EXTERNAL_URL")
+        or bot_service.WEBSITE_URL
+        or "https://brazil-sms-store.onrender.com"
+    ).strip().rstrip("/")
+
+
+async def _register_webhooks_and_commands() -> None:
+    base_url = _public_base_url()
+    if not base_url.startswith("https://"):
+        logger.warning(f"URL pública não HTTPS ({base_url}); webhooks não registrados.")
+        return
+
+    main_wh = f"{base_url}/webhook/main"
+    sup_wh = f"{base_url}/webhook/support"
+
+    try:
+        await bot_service.bot.set_my_commands([
+            BotCommand(command="start", description="Menu Principal & Início"),
+            BotCommand(command="loja", description="Loja de Números Virtuais"),
+            BotCommand(command="saldo", description="Minha Carteira & Recargas"),
+            BotCommand(command="site", description="Website Oficial & App PWA"),
+            BotCommand(command="perfil", description="Meu Perfil de Cliente"),
+            BotCommand(command="suporte", description="Suporte com IA 24h"),
+            BotCommand(command="regras", description="Termos de Uso e Garantia"),
+        ])
+    except Exception as e:
+        logger.warning(f"Aviso ao registrar comandos do bot principal: {e}")
+
+    await bot_service.bot.set_webhook(
+        url=main_wh,
+        secret_token=WEBHOOK_SECRET,
+        drop_pending_updates=True,
+        allowed_updates=["message", "callback_query"],
+    )
+    logger.info(f"✅ Webhook principal registrado em: {main_wh}")
+
+    await support_service.bot.set_webhook(
+        url=sup_wh,
+        secret_token=WEBHOOK_SECRET,
+        drop_pending_updates=True,
+        allowed_updates=["message"],
+    )
+    logger.info(f"✅ Webhook suporte IA registrado em: {sup_wh}")
+
+
+async def _keepalive_and_webhook_guard(stop_ev: asyncio.Event) -> None:
+    """Mantém o serviço Render ativo e garante integridade contínua dos webhooks."""
+    await asyncio.sleep(20)
+    port = os.getenv("PORT", "8080")
+    base_url = _public_base_url()
+    health_targets = [f"{base_url}/health", f"http://127.0.0.1:{port}/health"]
+
+    while not stop_ev.is_set():
+        async with httpx.AsyncClient(timeout=10.0) as client:
+            for url in health_targets:
+                try:
+                    r = await client.get(url)
+                    if r.status_code == 200:
+                        logger.info(f"💓 [KEEP-ALIVE OK] {url} -> 200")
+                        break
+                except Exception as exc:
+                    logger.debug(f"Keep-alive erro em {url}: {exc}")
+
+        try:
+            wh1 = await bot_service.bot.get_webhook_info()
+            wh2 = await support_service.bot.get_webhook_info()
+            if not wh1.url.startswith(base_url) or not wh2.url.startswith(base_url):
+                logger.warning("⚠️ Webhook alterado externamente! Reaplicando webhooks oficiais...")
+                await _register_webhooks_and_commands()
+        except Exception as exc:
+            logger.warning(f"Aviso no Webhook Guard: {exc}")
+
+        try:
+            await asyncio.wait_for(stop_ev.wait(), timeout=150.0)
+        except TimeoutError:
+            pass
+
+
+@asynccontextmanager
+async def lifespan(app: FastAPI):
+    stop_ev = asyncio.Event()
+    tasks: list[asyncio.Task] = []
+
+    if bot_service.TOKEN and support_service.SUPPORT_TOKEN:
+        try:
+            await _register_webhooks_and_commands()
+        except Exception as exc:
+            logger.error(f"Erro ao configurar webhooks no startup: {exc}")
+
+        if bot_service.mkt_agent:
+            tasks.append(asyncio.create_task(bot_service.mkt_agent.run_autonomous_loop()))
+
+        tasks.append(asyncio.create_task(_keepalive_and_webhook_guard(stop_ev)))
+
+    yield
+
+    stop_ev.set()
+    for t in tasks:
+        if not t.done():
+            t.cancel()
+    for b in (bot_service.bot, support_service.bot):
+        try:
+            if b.session:
+                await b.session.close()
+        except Exception:
+            pass
+
+
+app = FastAPI(title="Brazil SmS Web App & Bots", version="2.0.0", lifespan=lifespan)
+app.mount("/static", StaticFiles(directory=str(STATIC_DIR)), name="static")
+
+
+def _verify_telegram_secret(header_val: str | None) -> None:
+    if not header_val or not hmac.compare_digest(header_val, WEBHOOK_SECRET):
+        raise HTTPException(status_code=403, detail="Invalid Telegram webhook secret")
+
+
+@app.post("/webhook/main")
+async def telegram_webhook_main(
+    request: Request,
+    x_telegram_bot_api_secret_token: str | None = Header(None, alias="X-Telegram-Bot-Api-Secret-Token"),
+):
+    _verify_telegram_secret(x_telegram_bot_api_secret_token)
+    body = await request.json()
+    update = Update(**body)
+    await bot_service.dp.feed_webhook_update(bot_service.bot, update)
+    return {"ok": True}
+
+
+@app.post("/webhook/support")
+async def telegram_webhook_support(
+    request: Request,
+    x_telegram_bot_api_secret_token: str | None = Header(None, alias="X-Telegram-Bot-Api-Secret-Token"),
+):
+    _verify_telegram_secret(x_telegram_bot_api_secret_token)
+    body = await request.json()
+    update = Update(**body)
+    await support_service.dp.feed_webhook_update(support_service.bot, update)
+    return {"ok": True}
+
 
 @app.get("/health")
 async def get_health():
     return {
         "status": "ok",
         "service": "brazil-sms-store",
+        "mode": "webhook",
+        "website_url": _public_base_url(),
         "bot_username": "BrazilSmSOfficialBot",
         "support_username": "BrazilSmSSuporteBot",
     }
 
+
 @app.get("/")
 async def get_index():
-    index_file = os.path.join(STATIC_DIR, "index.html")
-    return FileResponse(index_file)
+    return FileResponse(str(STATIC_DIR / "index.html"))
+
 
 @app.get("/manifest.json")
 async def get_manifest():
-    return FileResponse(os.path.join(STATIC_DIR, "manifest.json"))
+    return FileResponse(str(STATIC_DIR / "manifest.json"))
+
 
 @app.get("/sw.js")
 async def get_sw():
-    return FileResponse(os.path.join(STATIC_DIR, "sw.js"))
+    return FileResponse(str(STATIC_DIR / "sw.js"))
+
 
 @app.get("/api/whatsapp")
 async def get_whatsapp_catalog():
-    """Retorna os 132 países do WhatsApp com preços e estoques 100% reais."""
-    if os.path.exists(WA_PATH):
+    if WA_PATH.exists():
         try:
             with open(WA_PATH, "r", encoding="utf-8") as f:
                 data = json.load(f)
@@ -54,14 +231,13 @@ async def get_whatsapp_catalog():
             return JSONResponse(status_code=500, content={"error": str(e)})
     return JSONResponse(content=[])
 
+
 @app.get("/api/services")
 async def get_services_catalog():
-    """Retorna os serviços do Brasil com preços e estoques 100% reais."""
-    if os.path.exists(BR_PATH):
+    if BR_PATH.exists():
         try:
             with open(BR_PATH, "r", encoding="utf-8") as f:
                 raw_dict = json.load(f)
-            # Transformar em lista formatada com nomes amigáveis
             friendly_names = {
                 "telegram": ("Telegram", "✈️"),
                 "instagram": ("Instagram", "📸"),
@@ -74,7 +250,7 @@ async def get_services_catalog():
                 "whatsapp": ("WhatsApp", "💬"),
                 "discord": ("Discord", "🎮"),
                 "twitter": ("Twitter / X", "🐦"),
-                "facebook": ("Facebook", "👥")
+                "facebook": ("Facebook", "👥"),
             }
             items = []
             for slug, info in raw_dict.items():
@@ -85,19 +261,19 @@ async def get_services_catalog():
                     "icon": icon,
                     "cost_usd": info.get("cost_usd", 0.0),
                     "cost_brl_supplier": info.get("cost_brl_supplier", 0.0),
-                    "stock": info.get("stock", 0)
+                    "stock": info.get("stock", 0),
                 })
-            # Ordenar primeiro os mais populares, depois por estoque
             popular_keys = list(friendly_names.keys())
             items.sort(key=lambda x: (
                 0 if x["code"] in popular_keys else 1,
                 popular_keys.index(x["code"]) if x["code"] in popular_keys else 0,
-                -x["stock"]
+                -x["stock"],
             ))
             return JSONResponse(content=items)
         except Exception as e:
             return JSONResponse(status_code=500, content={"error": str(e)})
     return JSONResponse(content=[])
+
 
 @app.get("/api/stats")
 async def get_stats():
@@ -106,8 +282,9 @@ async def get_stats():
         "bot_username": "BrazilSmSOfficialBot",
         "support_username": "BrazilSmSSuporteBot",
         "channel_username": "BrazilSmSAlerts",
-        "status": "online"
+        "status": "online",
     }
+
 
 if __name__ == "__main__":
     port = int(os.getenv("PORT", "8080"))
