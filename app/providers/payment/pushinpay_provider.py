@@ -84,24 +84,32 @@ class PushinPayProvider(PaymentProvider):
 
     async def get_payment(self, payment_id: str) -> dict[str, Any]:
         """
-        Consulta os dados da transação por ID via GET /api/transaction/{id}.
+        Consulta os dados da transação por ID via GET /api/transactions/{id}.
         AVISO PUSHINPAY: Consultas contínuas/automatizadas (polling) são proibidas e podem
         bloquear a conta. Use apenas para validação sob demanda do usuário ou confirmação de webhook.
         """
-        if str(payment_id).startswith("pip_sim_"):
+        clean_id = str(payment_id).strip()
+        if clean_id.startswith("pip_sim_"):
             return {
-                "id": payment_id,
+                "id": clean_id,
                 "status": "paid",
-                "value": int(round(settings.SUBSCRIPTION_PRICE_BRL * 100)),
-                "external_reference": str(payment_id).replace("pip_sim_", "")
+                "value": None,
+                "external_reference": clean_id.replace("pip_sim_", ""),
             }
 
-        endpoint = f"{self.base_url}/api/transaction/{payment_id}"
+        endpoint = f"{self.base_url}/api/transactions/{clean_id}"
         async with httpx.AsyncClient(timeout=15.0) as client:
             try:
                 res = await client.get(endpoint, headers=self._headers())
                 res.raise_for_status()
                 return res.json()
+            except httpx.HTTPStatusError as e:
+                logger.error(
+                    f"Erro ao buscar transação {clean_id} na PushinPay: {e.response.status_code} - {e.response.text}"
+                )
+                if e.response.status_code == 404:
+                    raise ValueError("Transação PIX não encontrada ou expirada na PushinPay.") from e
+                raise
             except Exception as e:
-                logger.error(f"Erro ao buscar transação {payment_id} na PushinPay: {e!s}")
+                logger.error(f"Erro ao buscar transação {clean_id} na PushinPay: {e!s}")
                 raise

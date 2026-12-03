@@ -1,6 +1,6 @@
 import uuid
 from datetime import UTC, datetime
-from typing import TYPE_CHECKING
+from typing import TYPE_CHECKING, Optional
 
 from sqlalchemy import BigInteger, DateTime, Float, ForeignKey, String, Text
 from sqlalchemy.orm import Mapped, mapped_column, relationship
@@ -8,6 +8,7 @@ from sqlalchemy.orm import Mapped, mapped_column, relationship
 from app.core.database import Base
 
 if TYPE_CHECKING:
+    from app.models.plan import Plan
     from app.models.tenant import Tenant
 
 
@@ -16,6 +17,9 @@ class Payment(Base):
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
     tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), index=True, nullable=False)
+    plan_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("plans.id", ondelete="SET NULL"), index=True, nullable=True
+    )
     external_reference: Mapped[str] = mapped_column(String(100), unique=True, index=True, nullable=False)
     mercado_pago_id: Mapped[str | None] = mapped_column(String(100), index=True, nullable=True)
 
@@ -35,3 +39,4 @@ class Payment(Base):
 
     # Relacionamento
     tenant: Mapped["Tenant"] = relationship("Tenant", back_populates="payments")
+    plan: Mapped[Optional["Plan"]] = relationship("Plan")

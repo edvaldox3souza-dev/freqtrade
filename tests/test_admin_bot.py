@@ -406,3 +406,243 @@ async def test_web_admin_full_client_management_and_impersonation(
     r_back_admin = await client.get("/admin")
     assert r_back_admin.status_code == 200
     assert "Painel Administrativo Master" in r_back_admin.text
+
+
+@pytest.mark.asyncio
+async def test_advanced_settings_encrypts_secrets_and_loads_runtime(db_session: AsyncSession):
+    """Garante criptografia Fernet no banco, mascaramento e troca dinâmica de gateway."""
+    from sqlalchemy import select
+
+    from app.models.settings import SaaSSetting
+    from app.providers.payment import MercadoPagoProvider, PushinPayProvider, get_payment_provider
+    from app.services.settings_service import (
+        KEY_PUSHINPAY_TOKEN,
+        get_masked_admin_settings,
+        save_gateway_settings,
+        save_integrations_settings,
+        save_system_runtime_settings,
+    )
+
+    snapshot = {
+        "PAYMENT_GATEWAY": settings.PAYMENT_GATEWAY,
+        "PUSHINPAY_API_URL": settings.PUSHINPAY_API_URL,
+        "PUSHINPAY_TOKEN": settings.PUSHINPAY_TOKEN,
+        "PUSHINPAY_WEBHOOK_SECRET": settings.PUSHINPAY_WEBHOOK_SECRET,
+        "MERCADO_PAGO_ACCESS_TOKEN": settings.MERCADO_PAGO_ACCESS_TOKEN,
+        "MERCADO_PAGO_WEBHOOK_SECRET": settings.MERCADO_PAGO_WEBHOOK_SECRET,
+        "WAHA_API_URL": settings.WAHA_API_URL,
+        "WAHA_API_KEY": settings.WAHA_API_KEY,
+        "FIVESIM_API_KEY": settings.FIVESIM_API_KEY,
+        "FIVESIM_COUNTRY": settings.FIVESIM_COUNTRY,
+        "FIVESIM_OPERATOR": settings.FIVESIM_OPERATOR,
+        "BASE_PUBLIC_URL": settings.BASE_PUBLIC_URL,
+        "KEEPALIVE_ENABLED": settings.KEEPALIVE_ENABLED,
+        "KEEPALIVE_INTERVAL_SECONDS": settings.KEEPALIVE_INTERVAL_SECONDS,
+        "KEEPALIVE_PING_PUBLIC_URL": settings.KEEPALIVE_PING_PUBLIC_URL,
+    }
+    try:
+        raw_pp_token = "pp_live_secret_token_987654321"
+        raw_mp_token = "APP_USR-9999999999-live-mp-token"
+        await save_gateway_settings(
+            db_session,
+            payment_gateway="mercadopago",
+            pushinpay_api_url="https://api.pushinpay.com.br/",
+            pushinpay_token=raw_pp_token,
+            pushinpay_webhook_secret="pp_wh_sec_abc123",
+            mercado_pago_access_token=raw_mp_token,
+            mercado_pago_webhook_secret="mp_wh_sec_xyz",
+        )
+        assert isinstance(get_payment_provider(), MercadoPagoProvider)
+        assert settings.PUSHINPAY_API_URL == "https://api.pushinpay.com.br"
+
+        # Verifica que o token salvo em saas_settings NÃO está em texto puro
+        row = (
+            await db_session.execute(select(SaaSSetting).where(SaaSSetting.key == KEY_PUSHINPAY_TOKEN))
+        ).scalar_one()
+        assert row.value != raw_pp_token
+        assert row.value.startswith("gAAAAA")
+
+        # Submeter string vazia preserva o token existente
+        masked = await save_gateway_settings(
+            db_session,
+            payment_gateway="pushinpay",
+            pushinpay_token="",
+        )
+        assert settings.PUSHINPAY_TOKEN == raw_pp_token
+        assert isinstance(get_payment_provider(), PushinPayProvider)
+        assert raw_pp_token not in masked["pushinpay_token_masked"]
+        assert raw_mp_token not in masked["mercado_pago_token_masked"]
+        assert masked["pushinpay_sandbox"] is False
+        assert masked["mercado_pago_sandbox"] is False
+
+        await save_integrations_settings(
+            db_session,
+            waha_api_url="http://waha.internal:3000/",
+            waha_api_key="waha_super_key_1234",
+            fivesim_country="usa",
+            fivesim_operator="any",
+        )
+        await save_system_runtime_settings(
+            db_session,
+            base_public_url="https://zapflow.example.com/",
+            keepalive_enabled=False,
+            keepalive_interval_seconds=240,
+            keepalive_ping_public_url=False,
+        )
+
+        # Simula restart limpando variáveis em memória e recarregando do banco
+        settings.PAYMENT_GATEWAY = "mercadopago"
+        settings.PUSHINPAY_TOKEN = "wiped"
+        settings.WAHA_API_URL = "http://wiped:1"
+        settings.BASE_PUBLIC_URL = "http://wiped"
+        settings.KEEPALIVE_INTERVAL_SECONDS = 99
+
+        await load_runtime_settings(db_session)
+        assert settings.PAYMENT_GATEWAY == "pushinpay"
+        assert settings.PUSHINPAY_TOKEN == raw_pp_token
+        assert settings.MERCADO_PAGO_ACCESS_TOKEN == raw_mp_token
+        assert settings.WAHA_API_URL == "http://waha.internal:3000"
+        assert settings.FIVESIM_COUNTRY == "usa"
+        assert settings.BASE_PUBLIC_URL == "https://zapflow.example.com"
+        assert settings.KEEPALIVE_ENABLED is False
+        assert settings.KEEPALIVE_INTERVAL_SECONDS == 240
+        assert "pushinpay_token_masked" in get_masked_admin_settings()
+    finally:
+        for k, v in snapshot.items():
+            setattr(settings, k, v)
+
+
+@pytest.mark.asyncio
+async def test_web_admin_settings_endpoints_and_masking(client: AsyncClient, db_session: AsyncSession):
+    """Valida RBAC, persistência via POST e não vazamento de segredos no HTML /admin."""
+    snapshot = {
+        "PAYMENT_GATEWAY": settings.PAYMENT_GATEWAY,
+        "PUSHINPAY_TOKEN": settings.PUSHINPAY_TOKEN,
+        "MERCADO_PAGO_ACCESS_TOKEN": settings.MERCADO_PAGO_ACCESS_TOKEN,
+        "WAHA_API_URL": settings.WAHA_API_URL,
+        "FIVESIM_COUNTRY": settings.FIVESIM_COUNTRY,
+        "BASE_PUBLIC_URL": settings.BASE_PUBLIC_URL,
+        "KEEPALIVE_ENABLED": settings.KEEPALIVE_ENABLED,
+        "KEEPALIVE_INTERVAL_SECONDS": settings.KEEPALIVE_INTERVAL_SECONDS,
+    }
+    try:
+        t_adm = Tenant(name="Master", is_active=True)
+        t_cli = Tenant(name="Cliente", is_active=True)
+        db_session.add_all([t_adm, t_cli])
+        await db_session.flush()
+
+        u_adm = User(tenant_id=t_adm.id, email="adm_cfg@teste.com", hashed_password=hash_password("AdminCfg1!"), role="admin", is_active=True)
+        u_cli = User(tenant_id=t_cli.id, email="cli_cfg@teste.com", hashed_password=hash_password("CliCfg1!"), role="owner", is_active=True)
+        db_session.add_all([u_adm, u_cli])
+        await db_session.commit()
+
+        # 1. Cliente comum recebe 403 nos novos endpoints de config
+        client.cookies.set("access_token", create_access_token({"sub": u_cli.id, "tenant_id": t_cli.id, "role": "owner"}))
+        r_forbid = await client.post("/admin/settings/gateway", data={"payment_gateway": "mercadopago"})
+        assert r_forbid.status_code == 403
+
+        # 2. Admin salva gateway + token secreto
+        client.cookies.set("access_token", create_access_token({"sub": u_adm.id, "tenant_id": t_adm.id, "role": "admin"}))
+        secret_tok = "APP_USR-SECRET-DO-NOT-LEAK-IN-HTML"
+        r_gw = await client.post(
+            "/admin/settings/gateway",
+            data={
+                "payment_gateway": "mercadopago",
+                "mercado_pago_access_token": secret_tok,
+            },
+        )
+        assert r_gw.status_code == 200
+        assert "Mercado Pago" in r_gw.text
+        assert settings.PAYMENT_GATEWAY == "mercadopago"
+        assert settings.MERCADO_PAGO_ACCESS_TOKEN == secret_tok
+
+        # 3. GET /admin renderiza o painel sem vazar o token real no HTML
+        r_page = await client.get("/admin")
+        assert r_page.status_code == 200
+        assert "Gateway de Pagamento PIX" in r_page.text
+        assert secret_tok not in r_page.text
+        assert "APP_••••HTML" in r_page.text
+
+        # 4. Validação de URL inválida em /admin/settings/integrations
+        r_bad_int = await client.post("/admin/settings/integrations", data={"waha_api_url": "ftp://invalid"})
+        assert r_bad_int.status_code == 400
+
+        r_ok_int = await client.post(
+            "/admin/settings/integrations",
+            data={"waha_api_url": "http://127.0.0.1:3005", "fivesim_country": "portugal", "fivesim_operator": "any"},
+        )
+        assert r_ok_int.status_code == 200
+        assert settings.WAHA_API_URL == "http://127.0.0.1:3005"
+        assert settings.FIVESIM_COUNTRY == "portugal"
+
+        # 5. Sistema / Keep-Alive (desativado no teste para não deixar task em aberto)
+        r_sys = await client.post(
+            "/admin/settings/system",
+            data={
+                "base_public_url": "https://painel.teste.com",
+                "admin_telegram_id": str(settings.ADMIN_TELEGRAM_ID),
+                "keepalive_interval_seconds": "120",
+            },
+        )
+        assert r_sys.status_code == 200
+        assert "Pausado" in r_sys.text
+        assert settings.BASE_PUBLIC_URL == "https://painel.teste.com"
+        assert settings.KEEPALIVE_INTERVAL_SECONDS == 120
+    finally:
+        for k, v in snapshot.items():
+            setattr(settings, k, v)
+
+
+@pytest.mark.asyncio
+async def test_admin_bot_gateway_and_system_callbacks(db_session: AsyncSession):
+    """Testa callbacks de configuração avançada do Bot Admin, tamanho de botões e <= 64 bytes."""
+    from app.telegram_bot.admin_handlers import handle_admin_settings_cb
+
+    snapshot = {
+        "PAYMENT_GATEWAY": settings.PAYMENT_GATEWAY,
+        "SUBSCRIPTION_PRICE_BRL": settings.SUBSCRIPTION_PRICE_BRL,
+        "SUBSCRIPTION_DAYS": settings.SUBSCRIPTION_DAYS,
+    }
+    try:
+        # Garante <= 64 bytes para todas as novas ações AdminCfgCB
+        for act in ("v", "dp", "dd", "ep", "ed", "gw", "sgw", "eppt", "epps", "empt", "emps", "tpix", "int", "ewu", "ewk", "efk", "sys", "ka_t", "ka_i", "eburl"):
+            assert len(AdminCfgCB(act=act, val=300).pack().encode("utf-8")) <= 64
+
+        cb = MagicMock(spec=CallbackQuery)
+        cb.from_user = MagicMock(id=settings.ADMIN_TELEGRAM_ID)
+        cb.message = MagicMock()
+        cb.message.edit_text = AsyncMock()
+        cb.answer = AsyncMock()
+        state = MagicMock()
+        state.clear = AsyncMock()
+        state.set_state = AsyncMock()
+
+        db_session.__aenter__ = AsyncMock(return_value=db_session)
+        db_session.__aexit__ = AsyncMock(return_value=False)
+
+        with patch("app.telegram_bot.admin_handlers.AsyncSessionLocal", return_value=db_session):
+            await handle_admin_settings_cb(cb, AdminCfgCB(act="sgw", val=1), state)
+            assert settings.PAYMENT_GATEWAY == "mercadopago"
+            text_gw, kwargs_gw = cb.message.edit_text.call_args[0][0], cb.message.edit_text.call_args[1]
+            assert "Configuração do Gateway PIX" in text_gw
+            assert "Mercado Pago PIX" in text_gw
+            for row in kwargs_gw["reply_markup"].inline_keyboard:
+                for btn in row:
+                    assert len(btn.text) <= 25
+
+            await handle_admin_settings_cb(cb, AdminCfgCB(act="int"), state)
+            text_int, kwargs_int = cb.message.edit_text.call_args[0][0], cb.message.edit_text.call_args[1]
+            assert "Integrações WAHA" in text_int
+            for row in kwargs_int["reply_markup"].inline_keyboard:
+                for btn in row:
+                    assert len(btn.text) <= 25
+
+            await handle_admin_settings_cb(cb, AdminCfgCB(act="sys"), state)
+            text_sys, kwargs_sys = cb.message.edit_text.call_args[0][0], cb.message.edit_text.call_args[1]
+            assert "Sistema, URL" in text_sys
+            for row in kwargs_sys["reply_markup"].inline_keyboard:
+                for btn in row:
+                    assert len(btn.text) <= 25
+    finally:
+        for k, v in snapshot.items():
+            setattr(settings, k, v)

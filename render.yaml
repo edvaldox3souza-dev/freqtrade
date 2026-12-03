@@ -13,7 +13,13 @@ services:
       - key: DEBUG
         value: "False"
       - key: DATABASE_URL
-        value: sqlite+aiosqlite:///./data/data.db
+        sync: false
+      - key: SUPABASE_URL
+        sync: false
+      - key: SUPABASE_PUBLISHABLE_KEY
+        sync: false
+      - key: SUPABASE_JWKS_URL
+        sync: false
       - key: TELEGRAM_MODE
         value: webhook
       - key: KEEPALIVE_ENABLED
@@ -38,8 +44,20 @@ services:
         sync: false
       - key: ENCRYPTION_KEY
         sync: false
+      - key: WAHA_API_URL
+        sync: false
+      - key: WAHA_API_KEY
+        sync: false
       - key: WAHA_WEBHOOK_SECRET
         sync: false
+      - key: EDENAI_API_KEY
+        sync: false
+      - key: EDENAI_DEFAULT_MODEL
+        value: openai/gpt-latest
+      - key: EDENAI_LIMIT_SINGLE
+        value: "500"
+      - key: EDENAI_LIMIT_DUO
+        value: "1500"
       - key: PAYMENT_GATEWAY
         value: pushinpay
       - key: PUSHINPAY_TOKEN
@@ -47,4 +65,8 @@ services:
       - key: PUSHINPAY_API_URL
         value: https://api.pushinpay.com.br
       - key: PUSHINPAY_WEBHOOK_SECRET
+        sync: false
+      - key: MERCADO_PAGO_ACCESS_TOKEN
+        sync: false
+      - key: MERCADO_PAGO_WEBHOOK_SECRET
         sync: false

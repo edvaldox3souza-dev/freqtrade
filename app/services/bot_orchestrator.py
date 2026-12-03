@@ -7,11 +7,17 @@ from weakref import WeakValueDictionary
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from app.core.config import settings
 from app.core.security import decrypt_secret
 from app.models.assistant import AssistantConfig
 from app.models.tenant import Tenant
-from app.providers.llm import get_llm_provider
+from app.providers.llm import (
+    ProviderError,
+    ProviderRefusedError,
+    get_llm_provider,
+)
 from app.providers.whatsapp.waha_provider import WAHAProvider
+from app.services.plan_service import get_tenant_period_usage, record_edenai_usage
 
 logger = logging.getLogger("app.services.bot_orchestrator")
 
@@ -103,6 +109,10 @@ class BotOrchestrator:
             logger.warning(f"Sessão {session_name} não encontrada em assistant_configs.")
             return {"status": "error", "reason": "assistant_not_found"}
 
+        if not assistant.is_active:
+            logger.info(f"Assistente {assistant.id} ({session_name}) está desativado.")
+            return {"status": "skipped", "reason": "assistant_inactive"}
+
         # 2. Carrega e valida o Tenant
         q_tenant = select(Tenant).where(Tenant.id == assistant.tenant_id)
         r_tenant = await self.db.execute(q_tenant)
@@ -127,34 +137,47 @@ class BotOrchestrator:
                 )
             return {"status": "out_of_hours_replied"}
 
-        # 4. Descriptografa chave da LLM
-        api_key = ""
-        if assistant.encrypted_api_key:
-            try:
-                api_key = decrypt_secret(assistant.encrypted_api_key)
-            except Exception as e:
-                logger.error(f"Falha ao descriptografar chave de API para tenant {tenant.id}: {e!s}")
+        provider_name = (assistant.llm_provider or "openai").lower().strip()
+        is_edenai = provider_name == "edenai"
 
-        if not api_key:
-            warning_msg = (
-                "Olá! Sou o assistente virtual desta empresa, mas minhas credenciais de inteligência "
-                "artificial ainda não foram configuradas no painel. Por favor, tente novamente em breve."
-            )
-            await self.waha_provider.send_text_message(session_name, chat_id, warning_msg)
-            return {"status": "missing_api_key"}
+        # 4. Credenciais & teto de consumo (Eden AI usa chave da plataforma + limite; BYOK é ilimitado)
+        api_key = ""
+        if is_edenai:
+            usage_info = await get_tenant_period_usage(self.db, tenant)
+            if usage_info["limit_reached"]:
+                fallback_msg = settings.EDENAI_LIMIT_FALLBACK_MSG
+                await self.waha_provider.send_text_message(session_name, chat_id, fallback_msg)
+                return {"status": "usage_limit_reached", "usage": usage_info}
+            api_key = (settings.EDENAI_API_KEY or "").strip()
+        else:
+            if assistant.encrypted_api_key:
+                try:
+                    api_key = decrypt_secret(assistant.encrypted_api_key)
+                except Exception as e:
+                    logger.error(f"Falha ao descriptografar chave de API para tenant {tenant.id}: {e!s}")
+
+            if not api_key:
+                warning_msg = (
+                    "Olá! Sou o assistente virtual desta empresa, mas minhas credenciais de inteligência "
+                    "artificial ainda não foram configuradas no painel. Por favor, tente novamente em breve."
+                )
+                await self.waha_provider.send_text_message(session_name, chat_id, warning_msg)
+                return {"status": "missing_api_key"}
 
         # 5. Instancia provedor LLM
         llm = get_llm_provider(
-            provider_name=assistant.llm_provider,
+            provider_name=provider_name,
             api_key=api_key,
             model=assistant.llm_model
         )
 
-        # 6. Recupera contexto histórico da conversa sob lock por contato (anti-race + LRU)
-        history_key = f"{session_name}:{chat_id}"
+        # 6. Recupera contexto histórico isolado por (tenant_id, assistant_id, chat_id) sob lock
+        history_key = f"{tenant.id}:{assistant.id}:{chat_id}"
         system_prompt = (assistant.system_prompt or "")[:4000]
         chat_lock = _get_chat_lock(history_key)
 
+        ai_reply = ""
+        had_provider_error = False
         async with chat_lock:
             conversation_context = list(_CONVERSATION_HISTORY.get(history_key, []))
 
@@ -168,11 +191,22 @@ class BotOrchestrator:
                     temperature=assistant.temperature,
                     max_tokens=800
                 )
+            except ProviderRefusedError:
+                had_provider_error = True
+                ai_reply = "Não consegui responder a essa mensagem no momento."
+            except ProviderError as exc:
+                had_provider_error = True
+                logger.error("Erro do provedor %s para tenant %s: %s", provider_name, tenant.id, exc)
+                ai_reply = "Desculpe, ocorreu uma instabilidade temporária ao consultar o modelo de inteligência artificial."
             finally:
                 await self.waha_provider.stop_typing(session_name, chat_id)
 
-            # 8. Atualiza histórico da conversa apenas se a resposta não for falha genérica
-            is_fallback_error = ai_reply.startswith("Desculpe, ocorreu uma instabilidade") or ai_reply.startswith("Desculpe, não consegui")
+            # 8. Atualiza histórico apenas se resposta válida e registra consumo Eden AI
+            is_fallback_error = (
+                had_provider_error
+                or ai_reply.startswith("Desculpe, ocorreu uma instabilidade")
+                or ai_reply.startswith("Desculpe, não consegui")
+            )
             if not is_fallback_error:
                 history_list = list(_CONVERSATION_HISTORY.get(history_key, []))
                 history_list.append({"role": "user", "content": body})
@@ -181,6 +215,15 @@ class BotOrchestrator:
                 _CONVERSATION_HISTORY.move_to_end(history_key)
                 while len(_CONVERSATION_HISTORY) > _MAX_CONVERSATION_KEYS:
                     _CONVERSATION_HISTORY.popitem(last=False)
+
+                if is_edenai:
+                    await record_edenai_usage(
+                        self.db,
+                        tenant,
+                        assistant.id,
+                        tokens=getattr(llm, "last_usage_tokens", 0),
+                    )
+                    await self.db.commit()
 
         # 9. Envia a resposta de volta ao WhatsApp
         send_res = await self.waha_provider.send_text_message(

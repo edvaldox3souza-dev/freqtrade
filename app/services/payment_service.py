@@ -13,6 +13,11 @@ from app.models.payment import Payment
 from app.models.tenant import Tenant, User
 from app.providers.payment import get_payment_provider
 from app.providers.whatsapp.waha_provider import WAHAProvider
+from app.services.plan_service import (
+    build_waha_session_name,
+    ensure_plans_seeded,
+    resolve_plan_for_payment,
+)
 
 logger = logging.getLogger("app.services.payment")
 
@@ -27,11 +32,19 @@ class PaymentService:
         self,
         payer_telegram_id: int | None = None,
         telegram_username: str | None = None,
-        payer_email: str | None = None
+        payer_email: str | None = None,
+        plan_code: str | None = None,
     ) -> dict[str, Any]:
         """
         Gera uma cobrança PIX para assinatura utilizando o gateway ativo (PushinPay ou Mercado Pago).
         """
+        plans = await ensure_plans_seeded(self.db)
+        selected_plan = None
+        if plan_code:
+            selected_plan = plans.get(plan_code.strip().lower())
+            if not selected_plan:
+                raise ValueError(f"Plano inválido: {plan_code}")
+
         tenant: Tenant | None = None
 
         if payer_telegram_id:
@@ -49,20 +62,39 @@ class PaymentService:
                 t_res = await self.db.execute(tenant_q)
                 tenant = t_res.scalar_one_or_none()
 
+        amount = (
+            selected_plan.price_brl
+            if selected_plan is not None
+            else float(settings.SUBSCRIPTION_PRICE_BRL)
+        )
+        cycle_days = (
+            selected_plan.billing_cycle_days
+            if selected_plan is not None
+            else int(settings.SUBSCRIPTION_DAYS)
+        )
+        resolved_plan = (
+            selected_plan
+            if selected_plan is not None
+            else await resolve_plan_for_payment(self.db, amount_cents=int(round(amount * 100)))
+        )
+
         if not tenant:
             tenant = Tenant(
                 name=f"Cliente Telegram {payer_telegram_id}" if payer_telegram_id else f"Cliente {payer_email}",
                 telegram_id=payer_telegram_id,
                 telegram_username=telegram_username,
-                is_active=True
+                is_active=True,
+                plan_id=resolved_plan.id,
             )
             self.db.add(tenant)
             await self.db.flush()
 
             assistant = AssistantConfig(
                 tenant_id=tenant.id,
+                slot_index=1,
+                is_active=True,
                 bot_name="Assistente WhatsApp",
-                waha_session_name=f"tenant_{tenant.id.replace('-', '')[:16]}",
+                waha_session_name=build_waha_session_name(tenant.id, 1),
                 waha_status="STOPPED"
             )
             self.db.add(assistant)
@@ -71,8 +103,9 @@ class PaymentService:
             raise PermissionError("Esta conta está suspensa pelo administrador.")
 
         external_ref = f"sub_{uuid.uuid4().hex[:16]}"
-        amount = float(settings.SUBSCRIPTION_PRICE_BRL)
-        description = f"Assinatura Assistente IA WhatsApp - {settings.SUBSCRIPTION_DAYS} dias ({tenant.id[:8]})"
+        description = (
+            f"Assinatura {resolved_plan.display_name} ({cycle_days} dias) - {tenant.id[:8]}"
+        )
         email_to_use = payer_email or f"telegram_{payer_telegram_id}@meuassistente.ai"
 
         provider_res = await self.payment_provider.create_pix_payment(
@@ -95,6 +128,7 @@ class PaymentService:
 
         payment = Payment(
             tenant_id=tenant.id,
+            plan_id=selected_plan.id if selected_plan is not None else None,
             external_reference=external_ref,
             mercado_pago_id=transaction_id,
             amount=amount,
@@ -112,6 +146,8 @@ class PaymentService:
             "external_reference": external_ref,
             "transaction_id": transaction_id,
             "amount": amount,
+            "plan_code": resolved_plan.code,
+            "plan_name": resolved_plan.display_name,
             "status": payment.status,
             "qr_code": qr_code,
             "qr_code_base64": qr_code_base64,
@@ -181,16 +217,26 @@ class PaymentService:
         if tenant:
             if not tenant.is_active:
                 logger.warning(f"Pagamento {payment.id} aprovado para tenant {tenant.id}, porém conta permanece suspensa.")
+            approved_plan = await resolve_plan_for_payment(
+                self.db, payment=payment, amount_cents=received_cents
+            )
+            tenant.plan_id = approved_plan.id
+            add_days = (
+                approved_plan.billing_cycle_days
+                if payment.plan_id is not None
+                else settings.SUBSCRIPTION_DAYS
+            )
+
             current_until = tenant.subscription_active_until
             if current_until:
                 if current_until.tzinfo is None:
                     current_until = current_until.replace(tzinfo=UTC)
                 if current_until > now:
-                    tenant.subscription_active_until = current_until + timedelta(days=settings.SUBSCRIPTION_DAYS)
+                    tenant.subscription_active_until = current_until + timedelta(days=add_days)
                 else:
-                    tenant.subscription_active_until = now + timedelta(days=settings.SUBSCRIPTION_DAYS)
+                    tenant.subscription_active_until = now + timedelta(days=add_days)
             else:
-                tenant.subscription_active_until = now + timedelta(days=settings.SUBSCRIPTION_DAYS)
+                tenant.subscription_active_until = now + timedelta(days=add_days)
 
             u_query = select(User).where(User.tenant_id == tenant.id)
             u_res = await self.db.execute(u_query)
@@ -211,16 +257,32 @@ class PaymentService:
                 await self.db.flush()
                 user = new_user
 
+            a_query = (
+                select(AssistantConfig)
+                .where(AssistantConfig.tenant_id == tenant.id)
+                .order_by(AssistantConfig.slot_index.asc())
+            )
+            assistants = list((await self.db.execute(a_query)).scalars().all())
+            if not assistants:
+                first_assistant = AssistantConfig(
+                    tenant_id=tenant.id,
+                    slot_index=1,
+                    is_active=True,
+                    bot_name="Assistente WhatsApp",
+                    waha_session_name=build_waha_session_name(tenant.id, 1),
+                    waha_status="STOPPED",
+                )
+                self.db.add(first_assistant)
+                assistants = [first_assistant]
+
             await self.db.commit()
 
             # Chamadas externas executadas em bloco seguro pós-commit
-            a_query = select(AssistantConfig).where(AssistantConfig.tenant_id == tenant.id)
-            a_res = await self.db.execute(a_query)
-            assistant = a_res.scalar_one_or_none()
-            if assistant:
+            primary_assistant = assistants[0] if assistants else None
+            if primary_assistant:
                 webhook_url = f"{settings.BASE_PUBLIC_URL}/api/v1/webhooks/waha"
                 try:
-                    await self.waha_provider.create_session(assistant.waha_session_name, webhook_url)
+                    await self.waha_provider.create_session(primary_assistant.waha_session_name, webhook_url)
                 except Exception as e:
                     logger.warning(f"Erro ao auto-iniciar sessão WAHA após pagamento: {e!s}")
 

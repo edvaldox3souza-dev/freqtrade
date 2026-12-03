@@ -1,4 +1,7 @@
 
+import os
+
+from pydantic import model_validator
 from pydantic_settings import BaseSettings, SettingsConfigDict
 
 
@@ -47,6 +50,17 @@ class Settings(BaseSettings):
     FIVESIM_COUNTRY: str = "brazil"
     FIVESIM_OPERATOR: str = "any"
 
+    # Eden AI (Provedor gerenciado pela plataforma)
+    EDENAI_API_KEY: str | None = None
+    EDENAI_DEFAULT_MODEL: str = "openai/gpt-latest"
+    EDENAI_ALLOWED_MODELS: str = "openai/gpt-latest,anthropic/claude-sonnet-latest,vertex/gemini-flash-latest"
+    EDENAI_LIMIT_SINGLE: int = 500
+    EDENAI_LIMIT_DUO: int = 1500
+    EDENAI_LIMIT_FALLBACK_MSG: str = (
+        "No momento não consigo responder por conta do limite mensal de mensagens deste assistente. "
+        "Em breve retornaremos!"
+    )
+
     # Assinatura
     SUBSCRIPTION_PRICE_BRL: float = 49.90
     SUBSCRIPTION_DAYS: int = 30
@@ -72,6 +86,16 @@ class Settings(BaseSettings):
         env_file_encoding="utf-8",
         extra="ignore"
     )
+
+    @model_validator(mode="after")
+    def _apply_cloud_defaults(self) -> "Settings":
+        """Usa RENDER_EXTERNAL_URL no Render quando BASE_PUBLIC_URL não foi sobrescrita."""
+        render_url = (os.environ.get("RENDER_EXTERNAL_URL") or "").strip().rstrip("/")
+        if render_url and (not self.BASE_PUBLIC_URL or self.BASE_PUBLIC_URL == "http://localhost:8000"):
+            self.BASE_PUBLIC_URL = render_url
+        if self.SUPABASE_URL and not self.SUPABASE_JWKS_URL:
+            self.SUPABASE_JWKS_URL = f"{self.SUPABASE_URL.rstrip('/')}/auth/v1/.well-known/jwks.json"
+        return self
 
 
 settings = Settings()

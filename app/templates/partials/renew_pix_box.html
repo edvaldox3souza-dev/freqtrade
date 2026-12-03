@@ -1,19 +1,29 @@
 <div class="bg-slate-900/90 border border-emerald-500/30 rounded-xl p-4 space-y-3 text-xs">
   <div class="flex items-center justify-between">
-    <span class="font-bold text-emerald-300">🧾 PIX de Renovação Gerado</span>
+    <span class="font-bold text-emerald-300">🧾 PIX de Renovação Gerado{% if plan_name %} • {{ plan_name }}{% endif %}</span>
     <span class="font-bold text-white">R$ {{ "%.2f"|format(amount) }}</span>
   </div>
+  {% if qr_image_uri %}
+  <div class="flex justify-center py-1">
+    <img src="{{ qr_image_uri }}" alt="QR Code PIX" class="w-44 h-44 rounded-xl bg-white p-2 shadow-md" />
+  </div>
+  {% endif %}
   <div>
     <p class="text-[11px] text-slate-400 mb-1">Código PIX Copia e Cola:</p>
     <div class="bg-slate-950 border border-slate-700 rounded-lg p-2.5 font-mono text-[11px] text-emerald-300 select-all break-all">
       {{ qr_code }}
     </div>
   </div>
-  <form hx-post="/web/subscription/check-pix" hx-target="#renew-pix-status" hx-disabled-elt="button" class="flex items-center justify-between gap-2">
+  <form hx-post="/web/subscription/check-pix" hx-target="#renew-pix-status" hx-disabled-elt="button" class="flex flex-wrap items-center justify-between gap-2">
     <input type="hidden" name="payment_id" value="{{ payment_id }}" />
-    <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3 py-1.5 rounded-lg text-xs transition">
-      🔄 Já Paguei / Verificar
-    </button>
+    <div class="flex items-center gap-2">
+      <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold px-3 py-1.5 rounded-lg text-xs transition">
+        🔄 Já Paguei / Verificar
+      </button>
+      <button type="button" onclick="const c=document.getElementById('renew-pix-container'); if(c){c.innerHTML='';}" class="bg-slate-800 hover:bg-slate-700 text-slate-300 border border-slate-600 font-semibold px-3 py-1.5 rounded-lg text-xs transition">
+        ⬅️ Voltar
+      </button>
+    </div>
     <div id="renew-pix-status" class="text-right"></div>
   </form>
 </div>

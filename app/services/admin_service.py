@@ -11,11 +11,36 @@ from app.core.config import settings
 from app.core.security import encrypt_secret, generate_random_password, hash_password
 from app.models.assistant import AssistantConfig
 from app.models.payment import Payment
+from app.models.plan import Plan
 from app.models.tenant import Tenant, User
+from app.models.usage import UsageCounter
 from app.providers.whatsapp.waha_provider import WAHAProvider
+from app.services.plan_service import (
+    build_waha_session_name,
+    create_assistant_slot,
+    ensure_plans_seeded,
+    get_current_usage_period,
+    get_tenant_edenai_limit,
+    get_tenant_plan,
+    set_tenant_plan,
+)
 
 PAID_STATUSES = ("paid", "approved")
 PENDING_STATUSES = ("pending", "created")
+
+
+def pick_target_user(users: list[User] | None, user_id: str | None = None) -> User | None:
+    """Seleciona o usuário alvo: ID explícito, senão prioriza conta cliente ('owner') antes de 'admin'."""
+    if not users:
+        return None
+    if user_id:
+        for u in users:
+            if u.id == user_id:
+                return u
+    for u in users:
+        if u.role != "admin":
+            return u
+    return users[0]
 
 
 def _br_today_start_utc() -> datetime:
@@ -129,17 +154,43 @@ class AdminService:
         }
 
     async def list_tenants_paginated(
-        self, page: int = 0, per_page: int = 5
+        self,
+        page: int = 0,
+        per_page: int = 5,
+        status_filter: str = "a",
+        sort_by: str = "recent",
     ) -> tuple[list[Tenant], int, int, int]:
-        """Lista tenants paginados do mais recente para o mais antigo."""
-        total = int((await self.db.execute(select(func.count(Tenant.id)))).scalar_one() or 0)
+        """Lista tenants paginados com filtro de status e ordenação por ID ou data."""
+        now = datetime.now(UTC)
+        where_clauses = []
+        if status_filter == "act":
+            where_clauses.extend([
+                Tenant.is_active.is_(True),
+                Tenant.subscription_active_until.is_not(None),
+                Tenant.subscription_active_until > now,
+            ])
+        elif status_filter == "exp":
+            where_clauses.extend([
+                Tenant.is_active.is_(True),
+                or_(
+                    Tenant.subscription_active_until.is_(None),
+                    Tenant.subscription_active_until <= now,
+                ),
+            ])
+        elif status_filter == "susp":
+            where_clauses.append(Tenant.is_active.is_(False))
+
+        count_stmt = select(func.count(Tenant.id)).where(*where_clauses)
+        total = int((await self.db.execute(count_stmt)).scalar_one() or 0)
         total_pages = max(1, math.ceil(total / per_page))
         safe_page = max(0, min(page, total_pages - 1))
 
+        order_col = Tenant.id.asc() if sort_by == "id" else Tenant.created_at.desc()
         stmt = (
             select(Tenant)
-            .options(selectinload(Tenant.users), selectinload(Tenant.assistant))
-            .order_by(Tenant.created_at.desc())
+            .options(selectinload(Tenant.users), selectinload(Tenant.assistants), selectinload(Tenant.plan))
+            .where(*where_clauses)
+            .order_by(order_col)
             .limit(per_page)
             .offset(safe_page * per_page)
         )
@@ -165,19 +216,27 @@ class AdminService:
         email_subq = select(User.tenant_id).where(User.email.ilike(f"%{clean}%"))
         conditions.append(Tenant.id.in_(email_subq))
 
-        stmt = select(Tenant).where(or_(*conditions)).order_by(Tenant.created_at.desc()).limit(limit)
+        stmt = (
+            select(Tenant)
+            .options(selectinload(Tenant.assistants), selectinload(Tenant.plan), selectinload(Tenant.users))
+            .where(or_(*conditions))
+            .order_by(Tenant.created_at.desc())
+            .limit(limit)
+        )
         return list((await self.db.execute(stmt)).scalars().all())
 
     async def get_tenant_detail(self, tenant_id: str) -> dict[str, Any] | None:
-        """Carrega ficha completa do tenant com assistant, users e total pago."""
+        """Carrega ficha completa do tenant com assistants, plan, users e total pago."""
         stmt = (
             select(Tenant)
-            .options(selectinload(Tenant.assistant), selectinload(Tenant.users))
+            .options(selectinload(Tenant.assistants), selectinload(Tenant.plan), selectinload(Tenant.users))
             .where(Tenant.id == tenant_id)
         )
         tenant = (await self.db.execute(stmt)).scalar_one_or_none()
         if not tenant:
             return None
+
+        resolved_plan = await get_tenant_plan(self.db, tenant)
 
         pay_stmt = select(
             func.count(Payment.id),
@@ -195,13 +254,14 @@ class AdminService:
 
         return {
             "tenant": tenant,
+            "plan": resolved_plan,
             "paid_count": int(paid_count or 0),
             "total_spent": float(total_spent or 0.0),
             "payments": recent_payments,
         }
 
     async def reset_user_password(
-        self, tenant_id: str, new_password: str | None = None
+        self, tenant_id: str, new_password: str | None = None, user_id: str | None = None
     ) -> tuple[User, str] | None:
         """
         Redefine ou gera nova senha segura em bcrypt para o usuário do tenant,
@@ -219,8 +279,9 @@ class AdminService:
         if len(clean_pw) < 6:
             raise ValueError("A senha deve ter pelo menos 6 caracteres.")
 
-        if tenant.users:
-            user = tenant.users[0]
+        target_user = pick_target_user(tenant.users, user_id=user_id)
+        if target_user:
+            user = target_user
             user.hashed_password = hash_password(clean_pw)
             user.is_active = True
         else:
@@ -243,7 +304,7 @@ class AdminService:
         return user, clean_pw
 
     async def update_user_email(
-        self, tenant_id: str, new_email: str
+        self, tenant_id: str, new_email: str, user_id: str | None = None
     ) -> tuple[User | None, str | None]:
         """Atualiza o e-mail de login do usuário do tenant validando unicidade."""
         clean_email = new_email.strip().lower()
@@ -261,8 +322,9 @@ class AdminService:
             await self.db.execute(select(User).where(User.email == clean_email))
         ).scalar_one_or_none()
 
-        if tenant.users:
-            user = tenant.users[0]
+        target_user = pick_target_user(tenant.users, user_id=user_id)
+        if target_user:
+            user = target_user
             if existing and existing.id != user.id:
                 return None, "Este e-mail já está em uso por outra conta."
             user.email = clean_email
@@ -289,6 +351,7 @@ class AdminService:
         password: str | None = None,
         days: int = 30,
         telegram_id: int | None = None,
+        plan_code: str = "single",
     ) -> tuple[Tenant | None, User | None, str, str | None]:
         """Cria cliente, usuário de login web e assistente WAHA manualmente pelo admin."""
         clean_email = email.strip().lower()
@@ -313,11 +376,15 @@ class AdminService:
         if len(plain_pw) < 6:
             return None, None, "", "A senha deve ter pelo menos 6 caracteres."
 
+        plans = await ensure_plans_seeded(self.db)
+        selected_plan = plans.get((plan_code or "single").strip().lower(), plans["single"])
+
         now = datetime.now(UTC)
         tenant = Tenant(
             name=clean_name,
             telegram_id=telegram_id,
             is_active=True,
+            plan_id=selected_plan.id,
             subscription_active_until=now + timedelta(days=max(0, int(days))),
         )
         self.db.add(tenant)
@@ -325,8 +392,10 @@ class AdminService:
 
         assistant = AssistantConfig(
             tenant_id=tenant.id,
+            slot_index=1,
+            is_active=True,
             bot_name="Assistente WhatsApp",
-            waha_session_name=f"tenant_{tenant.id.replace('-', '')[:16]}",
+            waha_session_name=build_waha_session_name(tenant.id, 1),
             waha_status="STOPPED",
         )
         self.db.add(assistant)
@@ -343,6 +412,22 @@ class AdminService:
         await self.db.refresh(tenant)
         await self.db.refresh(user)
         return tenant, user, plain_pw, None
+
+    async def change_tenant_plan(
+        self, tenant_id: str, plan_code: str
+    ) -> tuple[Tenant | None, Plan | None, str | None]:
+        """Altera o plano do tenant sem remover assistentes já existentes."""
+        res = await self.db.execute(select(Tenant).where(Tenant.id == tenant_id))
+        tenant = res.scalar_one_or_none()
+        if not tenant:
+            return None, None, "Cliente não encontrado."
+        try:
+            plan = await set_tenant_plan(self.db, tenant, plan_code)
+            await self.db.commit()
+            await self.db.refresh(tenant)
+            return tenant, plan, None
+        except ValueError as exc:
+            return tenant, None, str(exc)
 
     async def delete_tenant(self, tenant_id: str) -> tuple[bool, str | None]:
         """Exclui um cliente e todos os seus dados, protegendo contas admin master."""
@@ -373,35 +458,44 @@ class AdminService:
         business_hours_enabled: bool = True,
         business_hours_start: str = "08:00",
         business_hours_end: str = "18:00",
+        assistant_id: str | None = None,
     ) -> AssistantConfig | None:
         """Atualiza configurações do assistente de IA de um tenant específico pelo admin."""
-        res = await self.db.execute(
-            select(AssistantConfig).where(AssistantConfig.tenant_id == tenant_id)
-        )
-        assistant = res.scalar_one_or_none()
+        stmt = select(AssistantConfig).where(AssistantConfig.tenant_id == tenant_id)
+        if assistant_id:
+            stmt = stmt.where(AssistantConfig.id == assistant_id)
+        else:
+            stmt = stmt.order_by(AssistantConfig.slot_index.asc())
+        assistant = (await self.db.execute(stmt)).scalars().first()
         if not assistant:
             return None
 
         assistant.bot_name = bot_name.strip() or "Assistente WhatsApp"
-        assistant.llm_provider = llm_provider.strip()
+        assistant.llm_provider = llm_provider.strip().lower()
         assistant.llm_model = llm_model.strip()
         assistant.system_prompt = system_prompt
         assistant.business_hours_enabled = bool(business_hours_enabled)
         assistant.business_hours_start = business_hours_start.strip() or "08:00"
         assistant.business_hours_end = business_hours_end.strip() or "18:00"
-        if api_key and api_key.strip():
+        if assistant.llm_provider == "edenai":
+            assistant.encrypted_api_key = None
+        elif api_key and api_key.strip():
             assistant.encrypted_api_key = encrypt_secret(api_key.strip())
 
         await self.db.commit()
         await self.db.refresh(assistant)
         return assistant
 
-    async def control_waha_session(self, tenant_id: str, action: str) -> dict[str, Any]:
+    async def control_waha_session(
+        self, tenant_id: str, action: str, assistant_id: str | None = None
+    ) -> dict[str, Any]:
         """Inicia, para ou consulta a sessão WAHA de um cliente e sincroniza o status no banco."""
-        res = await self.db.execute(
-            select(AssistantConfig).where(AssistantConfig.tenant_id == tenant_id)
-        )
-        assistant = res.scalar_one_or_none()
+        stmt = select(AssistantConfig).where(AssistantConfig.tenant_id == tenant_id)
+        if assistant_id:
+            stmt = stmt.where(AssistantConfig.id == assistant_id)
+        else:
+            stmt = stmt.order_by(AssistantConfig.slot_index.asc())
+        assistant = (await self.db.execute(stmt)).scalars().first()
         if not assistant:
             return {"ok": False, "error": "Assistente não encontrado."}
 
@@ -497,3 +591,116 @@ class AdminService:
             .where(Payment.id == payment_id)
         )
         return (await self.db.execute(stmt)).scalar_one_or_none()
+
+    async def get_edenai_usage_summary(self, limit: int = 15) -> list[dict[str, Any]]:
+        """Retorna consumo agregado da Eden AI por tenant na janela atual para prevenir 402."""
+        stmt = (
+            select(Tenant)
+            .options(selectinload(Tenant.plan))
+            .where(Tenant.id.in_(select(UsageCounter.tenant_id).distinct()))
+            .limit(limit)
+        )
+        tenants = list((await self.db.execute(stmt)).scalars().all())
+        if not tenants:
+            return []
+
+        rows: list[dict[str, Any]] = []
+        for t in tenants:
+            plan = t.plan
+            p_start, p_end = get_current_usage_period(t, plan)
+            cap = get_tenant_edenai_limit(plan)
+            agg_stmt = select(
+                func.coalesce(func.sum(UsageCounter.requests_count), 0),
+                func.coalesce(func.sum(UsageCounter.tokens_estimated), 0),
+            ).where(
+                UsageCounter.tenant_id == t.id,
+                UsageCounter.period_start == p_start,
+                UsageCounter.period_end == p_end,
+            )
+            req_cnt, tok_cnt = (await self.db.execute(agg_stmt)).one()
+            req_val = int(req_cnt or 0)
+            tok_val = int(tok_cnt or 0)
+            rows.append(
+                {
+                    "tenant_id": t.id,
+                    "tenant_name": t.name,
+                    "plan_name": plan.display_name if plan else "Plano 1 Assistente",
+                    "requests_count": req_val,
+                    "tokens_estimated": tok_val,
+                    "limit": cap,
+                    "pct": round(min(100.0, (req_val / cap) * 100), 1) if cap > 0 else 0.0,
+                }
+            )
+        rows.sort(key=lambda r: r["requests_count"], reverse=True)
+        return rows
+
+    async def create_tenant_assistant_slot(
+        self, tenant_id: str, bot_name: str = "Assistente WhatsApp"
+    ) -> tuple[AssistantConfig | None, str | None]:
+        """Cria novo slot de assistente para o tenant respeitando o plano."""
+        tenant = (await self.db.execute(select(Tenant).where(Tenant.id == tenant_id))).scalar_one_or_none()
+        if not tenant:
+            return None, "Cliente não encontrado."
+        try:
+            asst = await create_assistant_slot(
+                self.db, tenant, bot_name=(bot_name or "Assistente WhatsApp").strip()[:255]
+            )
+            await self.db.commit()
+            await self.db.refresh(asst)
+            return asst, None
+        except ValueError as exc:
+            return None, str(exc)
+
+    async def approve_payment_manual(self, payment_id: str) -> tuple[bool, str | None]:
+        """Aprova manualmente um pagamento PIX pendente pelo painel admin."""
+        from app.services.payment_service import PaymentService
+
+        payment = await self.get_payment_detail(payment_id)
+        if not payment:
+            return False, "Pagamento não encontrado."
+        if payment.status in PAID_STATUSES:
+            return True, "Pagamento já estava aprovado."
+
+        ok = await PaymentService(self.db).handle_payment_approval(
+            identifier=payment.external_reference,
+            transaction_id=payment.mercado_pago_id,
+            received_cents=None,
+        )
+        if not ok:
+            return False, "Não foi possível aprovar este pagamento."
+        return True, None
+
+    async def notify_tenant_telegram(
+        self, tenant_id: str, message_text: str
+    ) -> tuple[bool, str | None]:
+        """Envia mensagem direta de suporte para o Telegram do cliente."""
+        from aiogram.utils.text_decorations import html_decoration
+
+        clean_msg = (message_text or "").strip()
+        if not clean_msg:
+            return False, "Mensagem não pode ser vazia."
+
+        tenant = (await self.db.execute(select(Tenant).where(Tenant.id == tenant_id))).scalar_one_or_none()
+        if not tenant:
+            return False, "Cliente não encontrado."
+        if not tenant.telegram_id:
+            return False, "Este cliente não possui Telegram ID vinculado."
+
+        try:
+            from app.telegram_bot.bot import bot
+        except Exception as exc:
+            return False, f"Bot Telegram indisponível ({exc})."
+
+        if not bot or settings.TELEGRAM_BOT_TOKEN.startswith("123456789:AAFake"):
+            return False, "Bot Telegram não está configurado."
+
+        body = (
+            "📩 <b>Mensagem da Equipe ZapFlow AI</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            f"{html_decoration.quote(clean_msg[:3000])}"
+        )
+        try:
+            await bot.send_message(chat_id=tenant.telegram_id, text=body, parse_mode="HTML")
+            return True, None
+        except Exception as exc:
+            return False, f"Falha ao entregar no Telegram: {exc!s}"

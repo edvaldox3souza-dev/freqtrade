@@ -10,6 +10,7 @@ from app.core.database import Base
 if TYPE_CHECKING:
     from app.models.assistant import AssistantConfig
     from app.models.payment import Payment
+    from app.models.plan import Plan
 
 
 class Tenant(Base):
@@ -20,13 +21,29 @@ class Tenant(Base):
     telegram_id: Mapped[int | None] = mapped_column(BigInteger, unique=True, index=True, nullable=True)
     telegram_username: Mapped[str | None] = mapped_column(String(255), nullable=True)
     is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
+    plan_id: Mapped[str | None] = mapped_column(
+        String(36), ForeignKey("plans.id", ondelete="SET NULL"), index=True, nullable=True
+    )
     subscription_active_until: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
     created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=lambda: datetime.now(UTC))
 
     # Relacionamentos
+    plan: Mapped[Optional["Plan"]] = relationship("Plan", back_populates="tenants")
     users: Mapped[list["User"]] = relationship("User", back_populates="tenant", cascade="all, delete-orphan")
-    assistant: Mapped[Optional["AssistantConfig"]] = relationship("AssistantConfig", back_populates="tenant", uselist=False, cascade="all, delete-orphan")
+    assistants: Mapped[list["AssistantConfig"]] = relationship(
+        "AssistantConfig",
+        back_populates="tenant",
+        order_by="AssistantConfig.slot_index",
+        cascade="all, delete-orphan",
+    )
     payments: Mapped[list["Payment"]] = relationship("Payment", back_populates="tenant", cascade="all, delete-orphan")
+
+    @property
+    def assistant(self) -> Optional["AssistantConfig"]:
+        """Compatibilidade: retorna o assistente principal (menor slot_index)."""
+        if not self.assistants:
+            return None
+        return self.assistants[0]
 
     def has_active_subscription(self) -> bool:
         """Verifica se o tenant possui assinatura vigente."""

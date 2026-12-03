@@ -50,10 +50,14 @@ async def buy_virtual_number(
             detail="É obrigatório confirmar o termo de ciência do risco de banimento para prosseguir."
         )
 
-    # Localiza o assistente do tenant
-    query = select(AssistantConfig).where(AssistantConfig.tenant_id == tenant.id)
+    # Localiza o assistente do tenant (slot 1 padrão quando não especificado)
+    query = (
+        select(AssistantConfig)
+        .where(AssistantConfig.tenant_id == tenant.id)
+        .order_by(AssistantConfig.slot_index.asc())
+    )
     res = await db.execute(query)
-    assistant = res.scalar_one_or_none()
+    assistant = res.scalars().first()
 
     if not assistant:
         raise HTTPException(status_code=404, detail="Assistente não inicializado.")
@@ -101,9 +105,14 @@ async def check_order_status(
     db: AsyncSession = Depends(get_db),
 ):
     """Consulta o status/SMS da ordem do número virtual pertencente ao tenant."""
-    res = await db.execute(select(AssistantConfig).where(AssistantConfig.tenant_id == tenant.id))
-    assistant = res.scalar_one_or_none()
-    if not assistant or assistant.virtual_number_order_id != order_id:
+    res = await db.execute(
+        select(AssistantConfig).where(
+            AssistantConfig.tenant_id == tenant.id,
+            AssistantConfig.virtual_number_order_id == order_id,
+        )
+    )
+    assistant = res.scalars().first()
+    if not assistant:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Ordem de número virtual não encontrada para este tenant.",
@@ -123,9 +132,14 @@ async def cancel_virtual_order(
     db: AsyncSession = Depends(get_db),
 ):
     """Cancela uma ordem pendente no 5sim pertencente ao tenant autenticado."""
-    res = await db.execute(select(AssistantConfig).where(AssistantConfig.tenant_id == tenant.id))
-    assistant = res.scalar_one_or_none()
-    if not assistant or assistant.virtual_number_order_id != order_id:
+    res = await db.execute(
+        select(AssistantConfig).where(
+            AssistantConfig.tenant_id == tenant.id,
+            AssistantConfig.virtual_number_order_id == order_id,
+        )
+    )
+    assistant = res.scalars().first()
+    if not assistant:
         raise HTTPException(
             status_code=status.HTTP_404_NOT_FOUND,
             detail="Ordem de número virtual não encontrada para este tenant.",

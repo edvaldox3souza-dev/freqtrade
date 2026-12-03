@@ -88,3 +88,32 @@ async def test_deep_health_endpoint(client: AsyncClient):
     assert "telegram_bot" in data["checks"]
     assert "keepalive" in data["checks"]
     assert data["checks"]["database"]["status"] == "ok"
+
+
+def test_normalize_database_url():
+    """Garante conversão de postgres:// e postgresql:// para postgresql+asyncpg:// e sslmode -> ssl."""
+    from app.core.database import normalize_database_url
+
+    assert normalize_database_url("postgres://u:p@host:5432/db") == "postgresql+asyncpg://u:p@host:5432/db"
+    assert normalize_database_url("postgresql://u:p@host:5432/db") == "postgresql+asyncpg://u:p@host:5432/db"
+    assert normalize_database_url("postgresql+asyncpg://u:p@host:5432/db") == "postgresql+asyncpg://u:p@host:5432/db"
+    assert (
+        normalize_database_url("postgresql://u:p@db.proj.supabase.co:5432/postgres?sslmode=require")
+        == "postgresql+asyncpg://u:p@db.proj.supabase.co:5432/postgres?ssl=require"
+    )
+    assert normalize_database_url("sqlite+aiosqlite:///./data.db") == "sqlite+aiosqlite:///./data.db"
+
+
+def test_render_external_url_fallback(monkeypatch):
+    """Garante que RENDER_EXTERNAL_URL preenche BASE_PUBLIC_URL no Render quando padrão local está ativo."""
+    from app.core.config import Settings
+
+    monkeypatch.setenv("RENDER_EXTERNAL_URL", "https://zapflow-ai-saas.onrender.com/")
+    cfg = Settings(
+        _env_file=None,
+        BASE_PUBLIC_URL="http://localhost:8000",
+        SUPABASE_URL="https://khpunsfxeerpjziexmnp.supabase.co",
+        SUPABASE_JWKS_URL=None,
+    )
+    assert cfg.BASE_PUBLIC_URL == "https://zapflow-ai-saas.onrender.com"
+    assert cfg.SUPABASE_JWKS_URL == "https://khpunsfxeerpjziexmnp.supabase.co/auth/v1/.well-known/jwks.json"

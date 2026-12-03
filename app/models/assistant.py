@@ -3,7 +3,7 @@ from datetime import UTC, datetime, timedelta, timezone
 from typing import TYPE_CHECKING
 from zoneinfo import ZoneInfo
 
-from sqlalchemy import Boolean, DateTime, Float, ForeignKey, String, Text
+from sqlalchemy import Boolean, DateTime, Float, ForeignKey, Integer, String, Text, UniqueConstraint
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from app.core.database import Base
@@ -14,9 +14,16 @@ if TYPE_CHECKING:
 
 class AssistantConfig(Base):
     __tablename__ = "assistant_configs"
+    __table_args__ = (
+        UniqueConstraint("tenant_id", "slot_index", name="uq_assistant_tenant_slot"),
+    )
 
     id: Mapped[str] = mapped_column(String(36), primary_key=True, default=lambda: str(uuid.uuid4()))
-    tenant_id: Mapped[str] = mapped_column(String(36), ForeignKey("tenants.id", ondelete="CASCADE"), unique=True, index=True, nullable=False)
+    tenant_id: Mapped[str] = mapped_column(
+        String(36), ForeignKey("tenants.id", ondelete="CASCADE"), index=True, nullable=False
+    )
+    slot_index: Mapped[int] = mapped_column(Integer, default=1, nullable=False)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, nullable=False)
 
     # Identidade e Comportamento da IA
     bot_name: Mapped[str] = mapped_column(String(255), default="Assistente Virtual", nullable=False)
@@ -55,7 +62,7 @@ class AssistantConfig(Base):
     )
 
     # Relacionamento
-    tenant: Mapped["Tenant"] = relationship("Tenant", back_populates="assistant")
+    tenant: Mapped["Tenant"] = relationship("Tenant", back_populates="assistants")
 
     def is_within_business_hours(self, current_time: datetime | None = None) -> bool:
         """

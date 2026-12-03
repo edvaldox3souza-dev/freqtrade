@@ -6,9 +6,9 @@ from pydantic import BaseModel, Field
 class AssistantConfigUpdate(BaseModel):
     bot_name: str | None = Field(None, max_length=255)
     system_prompt: str | None = Field(None, description="Instruções e personalidade do assistente")
-    llm_provider: str | None = Field(None, pattern="^(openai|gemini)$")
+    llm_provider: str | None = Field(None, pattern="^(openai|gemini|edenai)$")
     llm_model: str | None = Field(None, max_length=100)
-    api_key: str | None = Field(None, description="Nova chave de API (será criptografada com Fernet)")
+    api_key: str | None = Field(None, description="Nova chave de API BYOK (criptografada com Fernet)")
     temperature: float | None = Field(None, ge=0.0, le=2.0)
 
     # Horário Comercial
@@ -21,6 +21,8 @@ class AssistantConfigUpdate(BaseModel):
 class AssistantConfigResponse(BaseModel):
     id: str
     tenant_id: str
+    slot_index: int
+    is_active: bool
     bot_name: str
     system_prompt: str
     llm_provider: str

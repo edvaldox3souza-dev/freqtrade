@@ -8,7 +8,7 @@ from sqlalchemy.ext.asyncio import async_engine_from_config
 from alembic import context
 
 from app.core.config import settings
-from app.core.database import Base
+from app.core.database import Base, normalize_database_url
 import app.models  # Garante que todos os modelos são carregados
 
 # this is the Alembic Config object, which provides
@@ -26,7 +26,7 @@ target_metadata = Base.metadata
 
 def run_migrations_offline() -> None:
     """Run migrations in 'offline' mode."""
-    url = settings.DATABASE_URL
+    url = normalize_database_url(settings.DATABASE_URL)
     context.configure(
         url=url,
         target_metadata=target_metadata,
@@ -50,12 +50,20 @@ async def run_async_migrations() -> None:
     and associate a connection with the context.
     """
     configuration = config.get_section(config.config_ini_section, {})
-    configuration["sqlalchemy.url"] = settings.DATABASE_URL
+    db_url = normalize_database_url(settings.DATABASE_URL)
+    configuration["sqlalchemy.url"] = db_url
+
+    connect_args: dict[str, object] = {}
+    if not db_url.startswith("sqlite"):
+        connect_args["statement_cache_size"] = 0
+        if ("supabase.co" in db_url or "supabase.com" in db_url) and "ssl=" not in db_url:
+            connect_args["ssl"] = "require"
 
     connectable = async_engine_from_config(
         configuration,
         prefix="sqlalchemy.",
         poolclass=pool.NullPool,
+        connect_args=connect_args,
     )
 
     async with connectable.connect() as connection:

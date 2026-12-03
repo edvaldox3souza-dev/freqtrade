@@ -11,17 +11,17 @@ services:
     ports:
       - "3000:3000"
     environment:
-      # Chave de segurança para a API REST do WAHA
-      - WAHA_API_KEY=waha_api_key_secret_123
-      # Segredo compartilhado HMAC-SHA512 para assinatura de webhooks
-      - WAHA_WEBHOOK_SECRET=waha_super_secret_hmac_sha512_key_xyz
+      # Chave de segurança para a API REST do WAHA (lida do .env)
+      - WAHA_API_KEY=${WAHA_API_KEY:-waha_api_key_secret_123}
+      # Segredo compartilhado HMAC-SHA512 para assinatura de webhooks (lida do .env)
+      - WAHA_WEBHOOK_SECRET=${WAHA_WEBHOOK_SECRET:-waha_super_secret_hmac_sha512_key_xyz}
       # URL padrão do webhook para notificações da API
-      - WHATSAPP_HOOK_URL=http://backend:8000/api/v1/webhooks/waha
+      - WHATSAPP_HOOK_URL=${WHATSAPP_HOOK_URL:-http://backend:8000/api/v1/webhooks/waha}
       - WHATSAPP_HOOK_EVENTS=message,session.status
       # Painel web Swagger do WAHA
       - WAHA_DASHBOARD_ENABLED=True
-      - WAHA_DASHBOARD_USERNAME=admin
-      - WAHA_DASHBOARD_PASSWORD=admin_secret_waha
+      - WAHA_DASHBOARD_USERNAME=${WAHA_DASHBOARD_USERNAME:-admin}
+      - WAHA_DASHBOARD_PASSWORD=${WAHA_DASHBOARD_PASSWORD:-admin_secret_waha}
     volumes:
       - ./waha_data:/app/.waha
     networks:

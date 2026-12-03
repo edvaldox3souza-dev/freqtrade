@@ -6,16 +6,44 @@ from sqlalchemy.orm import DeclarativeBase
 
 from app.core.config import settings
 
-is_sqlite = settings.DATABASE_URL.startswith("sqlite")
+
+def normalize_database_url(url: str) -> str:
+    """Garante driver asyncpg para URLs PostgreSQL e adapta sslmode -> ssl."""
+    raw = (url or "").strip()
+    if raw.startswith("postgres://"):
+        raw = "postgresql+asyncpg://" + raw[len("postgres://"):]
+    elif raw.startswith("postgresql://"):
+        raw = "postgresql+asyncpg://" + raw[len("postgresql://"):]
+    if raw.startswith("postgresql+asyncpg://") and "sslmode=" in raw:
+        raw = raw.replace("sslmode=", "ssl=")
+    return raw
+
+
+DATABASE_URL = normalize_database_url(settings.DATABASE_URL)
+is_sqlite = DATABASE_URL.startswith("sqlite")
+is_supabase = "supabase.co" in DATABASE_URL or "supabase.com" in DATABASE_URL
+
+if is_sqlite:
+    _connect_args: dict[str, object] = {"check_same_thread": False, "timeout": 30}
+    _pg_pool_kwargs: dict[str, object] = {}
+else:
+    _connect_args = {"statement_cache_size": 0}
+    if is_supabase and "ssl=" not in DATABASE_URL:
+        _connect_args["ssl"] = "require"
+    _pg_pool_kwargs = {
+        "pool_recycle": 1800,
+        "pool_size": 5,
+        "max_overflow": 10,
+    }
 
 # Engine assíncrono SQLAlchemy com proteção contra concorrência e queda de conexões
 engine = create_async_engine(
-    settings.DATABASE_URL,
+    DATABASE_URL,
     echo=settings.DEBUG,
     future=True,
     pool_pre_ping=True,
-    **({"pool_recycle": 1800} if not is_sqlite else {}),
-    connect_args={"check_same_thread": False, "timeout": 30} if is_sqlite else {},
+    **_pg_pool_kwargs,
+    connect_args=_connect_args,
 )
 
 if is_sqlite:

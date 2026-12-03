@@ -8,6 +8,9 @@
 <div class="flex flex-col items-center justify-center p-2 bg-white rounded-xl shadow-inner inline-block mx-auto">
   <img src="{{ qr_code }}" alt="QR Code WhatsApp" class="w-48 h-48 rounded" />
   <p class="text-[11px] text-slate-800 font-medium mt-2">Aponte a câmera do WhatsApp para conectar</p>
+  <button type="button" onclick="const qc=document.getElementById('qr-container'); if(qc){qc.innerHTML='<p class=\'text-xs text-slate-500\'>Clique acima para exibir o QR Code de pareamento</p>';}" class="mt-2 bg-slate-800 hover:bg-slate-700 text-slate-200 text-[11px] font-semibold px-3 py-1 rounded-lg transition">
+    ⬅️ Voltar / Fechar QR
+  </button>
 </div>
 {% elif status == 'WORKING' %}
 <div class="text-center py-4 bg-emerald-500/10 border border-emerald-500/30 rounded-xl p-3">

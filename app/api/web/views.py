@@ -1,9 +1,11 @@
+import csv
 import html
+import io
 import logging
 import re
 from datetime import UTC, datetime, timedelta
 
-from fastapi import APIRouter, Depends, Form, Request, responses, status
+from fastapi import APIRouter, Depends, Form, Query, Request, responses, status
 from fastapi.templating import Jinja2Templates
 from sqlalchemy import select
 from sqlalchemy.ext.asyncio import AsyncSession
@@ -170,7 +172,12 @@ async def logout():
 
 
 @web_router.get("/dashboard")
-async def dashboard_page(request: Request, db: AsyncSession = Depends(get_db)):
+async def dashboard_page(
+    request: Request,
+    assistant_id: str | None = Query(None),
+    slot: int | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
     user = await get_web_user(request, db)
     if not user:
         return responses.RedirectResponse(url="/login", status_code=status.HTTP_302_FOUND)
@@ -183,31 +190,58 @@ async def dashboard_page(request: Request, db: AsyncSession = Depends(get_db)):
         if r_payload and r_payload.get("type") == "impersonate_return" and r_payload.get("role") == "admin":
             impersonating_admin = True
 
-    from app.services.settings_service import load_runtime_settings
+    from app.services.plan_service import (
+        build_waha_session_name,
+        count_active_assistants,
+        ensure_plans_seeded,
+        get_tenant_period_usage,
+        get_tenant_plan,
+        list_tenant_assistants,
+    )
+    from app.services.settings_service import get_edenai_allowed_models, load_runtime_settings
+
     sub_price, sub_days = await load_runtime_settings(db)
+    plans_map = await ensure_plans_seeded(db)
 
     # Carrega Tenant
-    t_query = select(Tenant).where(Tenant.id == user.tenant_id)
+    t_query = select(Tenant).options(selectinload(Tenant.plan)).where(Tenant.id == user.tenant_id)
     t_res = await db.execute(t_query)
     tenant = t_res.scalar_one_or_none()
+    if not tenant:
+        return responses.RedirectResponse(url="/login", status_code=status.HTTP_302_FOUND)
 
-    # Carrega ou cria AssistantConfig
-    a_query = select(AssistantConfig).where(AssistantConfig.tenant_id == user.tenant_id)
-    a_res = await db.execute(a_query)
-    assistant = a_res.scalar_one_or_none()
+    plan = await get_tenant_plan(db, tenant)
+    assistants = await list_tenant_assistants(db, user.tenant_id)
 
-    if not assistant:
-        assistant = AssistantConfig(
+    if not assistants:
+        first_assistant = AssistantConfig(
             tenant_id=user.tenant_id,
+            slot_index=1,
+            is_active=True,
             bot_name="Assistente WhatsApp",
-            waha_session_name=f"tenant_{user.tenant_id.replace('-', '')[:16]}",
-            waha_status="STOPPED"
+            waha_session_name=build_waha_session_name(user.tenant_id, 1),
+            waha_status="STOPPED",
         )
-        db.add(assistant)
+        db.add(first_assistant)
         await db.commit()
-        await db.refresh(assistant)
+        await db.refresh(first_assistant)
+        assistants = [first_assistant]
 
-    has_subscription = tenant.has_active_subscription() if tenant else False
+    assistant = assistants[0]
+    if assistant_id:
+        for a in assistants:
+            if a.id == assistant_id:
+                assistant = a
+                break
+    elif slot is not None:
+        for a in assistants:
+            if a.slot_index == slot:
+                assistant = a
+                break
+
+    active_assistants_count = await count_active_assistants(db, user.tenant_id)
+    edenai_usage = await get_tenant_period_usage(db, tenant, plan)
+    has_subscription = tenant.has_active_subscription()
 
     return templates.TemplateResponse(
         request=request,
@@ -215,11 +249,18 @@ async def dashboard_page(request: Request, db: AsyncSession = Depends(get_db)):
         context={
             "user": user,
             "tenant": tenant,
+            "plan": plan,
+            "plans": [plans_map["single"], plans_map["duo"]],
+            "assistants": assistants,
+            "active_assistants_count": active_assistants_count,
+            "can_add_assistant": active_assistants_count < plan.max_assistants,
             "assistant": assistant,
             "has_subscription": has_subscription,
             "impersonating_admin": impersonating_admin,
             "subscription_price": sub_price,
             "subscription_days": sub_days,
+            "edenai_allowed_models": get_edenai_allowed_models(),
+            "edenai_usage": edenai_usage,
         }
     )
 
@@ -231,21 +272,123 @@ async def dashboard_page(request: Request, db: AsyncSession = Depends(get_db)):
 _HHMM_RE = re.compile(r"^([01]\d|2[0-3]):[0-5]\d$")
 
 
-async def _ensure_assistant(db: AsyncSession, tenant_id: str) -> AssistantConfig:
-    """Carrega ou cria o registro AssistantConfig para o tenant."""
-    res = await db.execute(select(AssistantConfig).where(AssistantConfig.tenant_id == tenant_id))
-    assistant = res.scalar_one_or_none()
+async def _ensure_assistant(
+    db: AsyncSession,
+    tenant_id: str,
+    assistant_id: str | None = None,
+    slot_index: int | None = None,
+) -> AssistantConfig | None:
+    """Resolve assistente do tenant por assistant_id/slot_index ou cria slot 1 quando omitido."""
+    from app.services.plan_service import build_waha_session_name
+
+    stmt = select(AssistantConfig).where(AssistantConfig.tenant_id == tenant_id)
+    if assistant_id and assistant_id.strip():
+        stmt = stmt.where(AssistantConfig.id == assistant_id.strip())
+        return (await db.execute(stmt)).scalar_one_or_none()
+    if slot_index is not None:
+        stmt = stmt.where(AssistantConfig.slot_index == slot_index)
+        return (await db.execute(stmt)).scalar_one_or_none()
+
+    stmt = stmt.order_by(AssistantConfig.slot_index.asc())
+    assistant = (await db.execute(stmt)).scalars().first()
     if not assistant:
         assistant = AssistantConfig(
             tenant_id=tenant_id,
+            slot_index=1,
+            is_active=True,
             bot_name="Assistente WhatsApp",
-            waha_session_name=f"tenant_{tenant_id.replace('-', '')[:16]}",
+            waha_session_name=build_waha_session_name(tenant_id, 1),
             waha_status="STOPPED",
         )
         db.add(assistant)
         await db.commit()
         await db.refresh(assistant)
     return assistant
+
+
+@web_router.get("/web/assistants")
+async def list_web_assistants(request: Request, db: AsyncSession = Depends(get_db)):
+    """Retorna todos os assistentes configurados do tenant autenticado com status WAHA."""
+    user = await get_web_user(request, db)
+    if not user:
+        return responses.Response("Não autenticado", status_code=401)
+
+    from app.services.plan_service import (
+        count_active_assistants,
+        get_tenant_plan,
+        list_tenant_assistants,
+    )
+
+    t_res = await db.execute(select(Tenant).where(Tenant.id == user.tenant_id))
+    tenant = t_res.scalar_one_or_none()
+    if not tenant:
+        return responses.Response("Tenant não encontrado", status_code=404)
+
+    plan = await get_tenant_plan(db, tenant)
+    assistants = await list_tenant_assistants(db, tenant.id)
+    active_count = await count_active_assistants(db, tenant.id)
+
+    return responses.JSONResponse(
+        {
+            "tenant_id": tenant.id,
+            "plan": {
+                "code": plan.code,
+                "display_name": plan.display_name,
+                "max_assistants": plan.max_assistants,
+                "active_count": active_count,
+            },
+            "assistants": [
+                {
+                    "id": a.id,
+                    "slot_index": a.slot_index,
+                    "is_active": a.is_active,
+                    "bot_name": a.bot_name,
+                    "llm_provider": a.llm_provider,
+                    "llm_model": a.llm_model,
+                    "waha_session_name": a.waha_session_name,
+                    "waha_status": a.waha_status,
+                    "waha_phone_number": a.waha_phone_number,
+                }
+                for a in assistants
+            ],
+        }
+    )
+
+
+@web_router.post("/web/assistants/create")
+async def create_web_assistant_htmx(
+    request: Request,
+    bot_name: str = Form("Assistente WhatsApp 2"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Cria novo slot de assistente no dashboard respeitando o limite do plano."""
+    user = await get_web_user(request, db)
+    if not user:
+        return responses.Response("Não autenticado", status_code=401)
+
+    from app.services.plan_service import create_assistant_slot
+
+    tenant = (await db.execute(select(Tenant).where(Tenant.id == user.tenant_id))).scalar_one_or_none()
+    if not tenant:
+        return responses.Response("Conta não encontrada", status_code=404)
+
+    try:
+        assistant = await create_assistant_slot(
+            db, tenant, bot_name=(bot_name or "Assistente WhatsApp").strip()[:255]
+        )
+        await db.commit()
+        await db.refresh(assistant)
+    except ValueError as exc:
+        return responses.HTMLResponse(
+            f'<div class="p-3 rounded-lg bg-amber-500/10 border border-amber-500/30 text-xs text-amber-300">🔒 {html.escape(str(exc))}</div>',
+            status_code=400,
+        )
+
+    resp = responses.HTMLResponse(
+        '<div class="p-3 rounded-lg bg-emerald-500/10 border border-emerald-500/30 text-xs text-emerald-300">✅ Novo slot criado! Redirecionando...</div>'
+    )
+    resp.headers["HX-Redirect"] = f"/dashboard?assistant_id={assistant.id}"
+    return resp
 
 
 async def _has_active_web_subscription(db: AsyncSession, user: User) -> tuple[bool, Tenant | None]:
@@ -260,7 +403,12 @@ async def _has_active_web_subscription(db: AsyncSession, user: User) -> tuple[bo
 
 
 @web_router.get("/web/assistant/qr")
-async def get_assistant_qr_htmx(request: Request, db: AsyncSession = Depends(get_db)):
+async def get_assistant_qr_htmx(
+    request: Request,
+    assistant_id: str | None = Query(None),
+    slot_index: int | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
     user = await get_web_user(request, db)
     if not user:
         return responses.Response("Não autenticado", status_code=401)
@@ -272,7 +420,9 @@ async def get_assistant_qr_htmx(request: Request, db: AsyncSession = Depends(get
             '⚠️ Assinatura expirada. Renove acima para conectar o WhatsApp.</div>'
         )
 
-    assistant = await _ensure_assistant(db, user.tenant_id)
+    assistant = await _ensure_assistant(db, user.tenant_id, assistant_id=assistant_id, slot_index=slot_index)
+    if not assistant:
+        return responses.Response("Assistente não encontrado", status_code=404)
     waha = WAHAProvider()
     webhook_url = f"{settings.BASE_PUBLIC_URL}/api/v1/webhooks/waha"
     await waha.create_session(assistant.waha_session_name, webhook_url)
@@ -295,12 +445,19 @@ async def get_assistant_qr_htmx(request: Request, db: AsyncSession = Depends(get
 
 
 @web_router.get("/web/assistant/status")
-async def get_assistant_status_htmx(request: Request, db: AsyncSession = Depends(get_db)):
+async def get_assistant_status_htmx(
+    request: Request,
+    assistant_id: str | None = Query(None),
+    slot_index: int | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
     user = await get_web_user(request, db)
     if not user:
         return responses.Response("Não autenticado", status_code=401)
 
-    assistant = await _ensure_assistant(db, user.tenant_id)
+    assistant = await _ensure_assistant(db, user.tenant_id, assistant_id=assistant_id, slot_index=slot_index)
+    if not assistant:
+        return responses.Response("Assistente não encontrado", status_code=404)
     status_info = await WAHAProvider().get_session_status(assistant.waha_session_name)
     status_str = str(status_info.get("status", assistant.waha_status)).upper()
     assistant.waha_status = status_str
@@ -314,12 +471,19 @@ async def get_assistant_status_htmx(request: Request, db: AsyncSession = Depends
 
 
 @web_router.post("/web/assistant/stop")
-async def stop_assistant_htmx(request: Request, db: AsyncSession = Depends(get_db)):
+async def stop_assistant_htmx(
+    request: Request,
+    assistant_id: str | None = Query(None),
+    slot_index: int | None = Query(None),
+    db: AsyncSession = Depends(get_db),
+):
     user = await get_web_user(request, db)
     if not user:
         return responses.Response("Não autenticado", status_code=401)
 
-    assistant = await _ensure_assistant(db, user.tenant_id)
+    assistant = await _ensure_assistant(db, user.tenant_id, assistant_id=assistant_id, slot_index=slot_index)
+    if not assistant:
+        return responses.Response("Assistente não encontrado", status_code=404)
     res_waha = await WAHAProvider().stop_session(assistant.waha_session_name)
     status_str = str(res_waha.get("status") or "STOPPED").upper()
     assistant.waha_status = status_str
@@ -336,6 +500,8 @@ async def stop_assistant_htmx(request: Request, db: AsyncSession = Depends(get_d
 async def get_pairing_code_htmx(
     request: Request,
     phone_number: str = Form(...),
+    assistant_id: str | None = Form(None),
+    slot_index: int | None = Form(None),
     db: AsyncSession = Depends(get_db)
 ):
     user = await get_web_user(request, db)
@@ -350,7 +516,9 @@ async def get_pairing_code_htmx(
             context={"pairing_code": None, "error": "Assinatura expirada. Renove para conectar o WhatsApp."}
         )
 
-    assistant = await _ensure_assistant(db, user.tenant_id)
+    assistant = await _ensure_assistant(db, user.tenant_id, assistant_id=assistant_id, slot_index=slot_index)
+    if not assistant:
+        return responses.Response("Assistente não encontrado", status_code=404)
     waha = WAHAProvider()
     webhook_url = f"{settings.BASE_PUBLIC_URL}/api/v1/webhooks/waha"
     await waha.create_session(assistant.waha_session_name, webhook_url)
@@ -387,10 +555,13 @@ async def save_assistant_htmx(
     request: Request,
     bot_name: str = Form(...),
     llm_provider: str = Form(...),
-    llm_model: str = Form(...),
+    llm_model: str = Form(""),
+    edenai_model: str = Form(""),
     system_prompt: str = Form(...),
     temperature: float = Form(0.7),
     api_key: str | None = Form(None),
+    assistant_id: str | None = Form(None),
+    slot_index: int | None = Form(None),
     business_hours_enabled: bool | None = Form(False),
     business_hours_start: str = Form("08:00"),
     business_hours_end: str = Form("18:00"),
@@ -401,18 +572,28 @@ async def save_assistant_htmx(
     if not user:
         return responses.Response("Não autenticado", status_code=401)
 
-    assistant = await _ensure_assistant(db, user.tenant_id)
+    assistant = await _ensure_assistant(db, user.tenant_id, assistant_id=assistant_id, slot_index=slot_index)
+    if not assistant:
+        return responses.Response("Assistente não encontrado", status_code=404)
+
+    from app.services.settings_service import get_edenai_allowed_models
 
     clean_provider = llm_provider.strip().lower()
-    if clean_provider not in ("openai", "gemini"):
+    if clean_provider not in ("openai", "gemini", "edenai"):
         return templates.TemplateResponse(
             request=request,
             name="partials/save_alert.html",
-            context={"success": False, "error": "Provedor LLM inválido (use OpenAI ou Gemini)."}
+            context={"success": False, "error": "Provedor LLM inválido (use OpenAI, Gemini ou Eden AI)."}
         )
 
     clean_bot = bot_name.strip()[:255]
-    clean_model = llm_model.strip()[:100]
+    if clean_provider == "edenai":
+        allowed = get_edenai_allowed_models()
+        candidate = (edenai_model or llm_model).strip()
+        clean_model = candidate if candidate in allowed else (allowed[0] if allowed else settings.EDENAI_DEFAULT_MODEL)
+    else:
+        clean_model = llm_model.strip()[:100]
+
     if not clean_bot or not clean_model:
         return templates.TemplateResponse(
             request=request,
@@ -442,11 +623,14 @@ async def save_assistant_htmx(
 
     assistant.bot_name = clean_bot
     assistant.llm_provider = clean_provider
-    assistant.llm_model = clean_model
+    assistant.llm_model = clean_model[:100]
     assistant.system_prompt = system_prompt[:4000]
     assistant.temperature = temp_val
 
-    if api_key and api_key.strip():
+    if clean_provider == "edenai":
+        # Chave é da plataforma; limpa eventual chave BYOK antiga do slot
+        assistant.encrypted_api_key = None
+    elif api_key and api_key.strip():
         assistant.encrypted_api_key = encrypt_secret(api_key.strip())
 
     assistant.business_hours_enabled = bool(business_hours_enabled)
@@ -466,6 +650,8 @@ async def save_assistant_htmx(
 async def test_assistant_prompt_htmx(
     request: Request,
     test_message: str = Form(...),
+    assistant_id: str | None = Form(None),
+    slot_index: int | None = Form(None),
     db: AsyncSession = Depends(get_db)
 ):
     """
@@ -480,8 +666,8 @@ async def test_assistant_prompt_htmx(
     if not clean_message:
         return responses.Response("", status_code=204)
 
-    has_sub, _ = await _has_active_web_subscription(db, user)
-    if not has_sub:
+    has_sub, tenant = await _has_active_web_subscription(db, user)
+    if not has_sub or not tenant:
         return templates.TemplateResponse(
             request=request,
             name="partials/test_chat_reply.html",
@@ -492,29 +678,59 @@ async def test_assistant_prompt_htmx(
             }
         )
 
-    assistant = await _ensure_assistant(db, user.tenant_id)
+    assistant = await _ensure_assistant(db, user.tenant_id, assistant_id=assistant_id, slot_index=slot_index)
+    if not assistant:
+        return responses.Response("Assistente não encontrado", status_code=404)
 
+    from app.providers.llm import ProviderError
+    from app.services.plan_service import get_tenant_period_usage, record_edenai_usage
+
+    provider_name = (assistant.llm_provider or "openai").lower().strip()
     api_key = ""
-    if assistant.encrypted_api_key:
-        try:
-            api_key = decrypt_secret(assistant.encrypted_api_key)
-        except Exception as e:
-            logger.error(f"Erro ao descriptografar chave de API para teste: {e!s}")
+    if provider_name == "edenai":
+        usage = await get_tenant_period_usage(db, tenant)
+        if usage["limit_reached"]:
+            return templates.TemplateResponse(
+                request=request,
+                name="partials/test_chat_reply.html",
+                context={
+                    "user_message": clean_message,
+                    "ai_reply": settings.EDENAI_LIMIT_FALLBACK_MSG,
+                    "is_error": True,
+                },
+            )
+        api_key = (settings.EDENAI_API_KEY or "").strip()
+        if not api_key:
+            return templates.TemplateResponse(
+                request=request,
+                name="partials/test_chat_reply.html",
+                context={
+                    "user_message": clean_message,
+                    "ai_reply": "Chave da plataforma Eden AI ainda não configurada pelo administrador.",
+                    "is_error": True,
+                },
+            )
+    else:
+        if assistant.encrypted_api_key:
+            try:
+                api_key = decrypt_secret(assistant.encrypted_api_key)
+            except Exception as e:
+                logger.error(f"Erro ao descriptografar chave de API para teste: {e!s}")
 
-    if not api_key:
-        return templates.TemplateResponse(
-            request=request,
-            name="partials/test_chat_reply.html",
-            context={
-                "user_message": clean_message,
-                "ai_reply": "Para testar o simulador, preencha e salve sua Chave de API (OpenAI ou Gemini) no formulário acima.",
-                "is_error": True
-            }
-        )
+        if not api_key:
+            return templates.TemplateResponse(
+                request=request,
+                name="partials/test_chat_reply.html",
+                context={
+                    "user_message": clean_message,
+                    "ai_reply": "Para testar o simulador, preencha e salve sua Chave de API (OpenAI ou Gemini) no formulário acima.",
+                    "is_error": True
+                }
+            )
 
     try:
         llm = get_llm_provider(
-            provider_name=assistant.llm_provider,
+            provider_name=provider_name,
             api_key=api_key,
             model=assistant.llm_model
         )
@@ -524,6 +740,11 @@ async def test_assistant_prompt_htmx(
             temperature=assistant.temperature,
             max_tokens=600
         )
+        if provider_name == "edenai":
+            await record_edenai_usage(
+                db, tenant, assistant.id, tokens=getattr(llm, "last_usage_tokens", 0)
+            )
+            await db.commit()
         return templates.TemplateResponse(
             request=request,
             name="partials/test_chat_reply.html",
@@ -532,6 +753,17 @@ async def test_assistant_prompt_htmx(
                 "ai_reply": ai_reply,
                 "is_error": False
             }
+        )
+    except ProviderError as e:
+        logger.warning(f"Erro controlado no simulador ({provider_name}): {e!s}")
+        return templates.TemplateResponse(
+            request=request,
+            name="partials/test_chat_reply.html",
+            context={
+                "user_message": clean_message,
+                "ai_reply": "Instabilidade temporária no provedor de IA. Tente novamente em instantes.",
+                "is_error": True,
+            },
         )
     except Exception as e:
         logger.error(f"Erro ao simular prompt no painel: {e!s}")
@@ -583,9 +815,10 @@ async def change_own_password_htmx(
 @web_router.post("/web/subscription/renew-pix")
 async def renew_subscription_pix_htmx(
     request: Request,
+    plan_code: str | None = Form(None),
     db: AsyncSession = Depends(get_db),
 ):
-    """Gera cobrança PIX diretamente no painel web para o cliente renovar a assinatura."""
+    """Gera cobrança PIX diretamente no painel web para o cliente renovar ou fazer upgrade."""
     user = await get_web_user(request, db)
     if not user:
         return responses.Response("Não autenticado", status_code=401)
@@ -604,6 +837,7 @@ async def renew_subscription_pix_htmx(
             payer_telegram_id=tenant.telegram_id,
             telegram_username=tenant.telegram_username,
             payer_email=user.email,
+            plan_code=plan_code,
         )
     except PermissionError as exc:
         return responses.HTMLResponse(
@@ -615,13 +849,17 @@ async def renew_subscription_pix_htmx(
             '<div class="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-xs text-red-300">⚠️ Não foi possível gerar o PIX no momento.</div>'
         )
 
+    from app.services.qr_helper import build_pix_qr_data_uri
+
     return templates.TemplateResponse(
         request=request,
         name="partials/renew_pix_box.html",
         context={
             "payment_id": order["payment_id"],
             "amount": order["amount"],
+            "plan_name": order.get("plan_name"),
             "qr_code": order["qr_code"],
+            "qr_image_uri": build_pix_qr_data_uri(order.get("qr_code"), order.get("qr_code_base64")),
         },
     )
 
@@ -684,6 +922,7 @@ async def buy_virtual_number_htmx(
     country: str = Form("brazil"),
     operator: str = Form("any"),
     confirm_risk: bool | None = Form(False),
+    assistant_id: str | None = Form(None),
     db: AsyncSession = Depends(get_db)
 ):
     user = await get_web_user(request, db)
@@ -715,7 +954,9 @@ async def buy_virtual_number_htmx(
             }
         )
 
-    assistant = await _ensure_assistant(db, user.tenant_id)
+    assistant = await _ensure_assistant(db, user.tenant_id, assistant_id=assistant_id)
+    if not assistant:
+        return responses.Response("Assistente não encontrado", status_code=404)
     fivesim = FiveSimProvider()
     try:
         order = await fivesim.buy_number(country=country, operator=operator, product="whatsapp")
@@ -771,8 +1012,14 @@ async def check_virtual_number_htmx(
     if not user:
         return responses.Response("Não autenticado", status_code=401)
 
-    assistant = await _ensure_assistant(db, user.tenant_id)
-    if assistant.virtual_number_order_id != order_id:
+    res_a = await db.execute(
+        select(AssistantConfig).where(
+            AssistantConfig.tenant_id == user.tenant_id,
+            AssistantConfig.virtual_number_order_id == order_id,
+        )
+    )
+    assistant = res_a.scalars().first()
+    if not assistant:
         return responses.HTMLResponse('<div class="text-xs text-red-400">Ordem não encontrada para sua conta.</div>')
 
     try:
@@ -805,8 +1052,14 @@ async def cancel_virtual_number_htmx(
     if not user:
         return responses.Response("Não autenticado", status_code=401)
 
-    assistant = await _ensure_assistant(db, user.tenant_id)
-    if assistant.virtual_number_order_id != order_id:
+    res_a = await db.execute(
+        select(AssistantConfig).where(
+            AssistantConfig.tenant_id == user.tenant_id,
+            AssistantConfig.virtual_number_order_id == order_id,
+        )
+    )
+    assistant = res_a.scalars().first()
+    if not assistant:
         return responses.HTMLResponse('<div class="text-xs text-red-400">Ordem não encontrada para sua conta.</div>')
 
     try:
@@ -830,6 +1083,8 @@ async def cancel_virtual_number_htmx(
 async def admin_dashboard(
     request: Request,
     q: str | None = None,
+    status_filter: str = Query("a", alias="status"),
+    sort: str = Query("recent"),
     db: AsyncSession = Depends(get_db)
 ):
     """Renderiza o Painel Administrativo Master completo para superadmins."""
@@ -841,32 +1096,38 @@ async def admin_dashboard(
 
     from app.services.admin_service import AdminService
     from app.services.health_service import collect_system_health
+    from app.services.plan_service import ensure_plans_seeded
     from app.services.settings_service import load_runtime_settings
 
     await load_runtime_settings(db)
+    plans_map = await ensure_plans_seeded(db)
     admin_svc = AdminService(db)
     metrics = await admin_svc.get_dashboard_metrics()
+    edenai_usage = await admin_svc.get_edenai_usage_summary()
+
+    clean_status = status_filter if status_filter in ("a", "act", "exp", "susp") else "a"
+    clean_sort = "id" if sort == "id" else "recent"
 
     if q and q.strip():
         tenants = await admin_svc.search_tenants(q.strip(), limit=50)
-        # Garante preload de users e assistant para exibição na tabela
         if tenants:
             ids = [t.id for t in tenants]
+            order_col = Tenant.id.asc() if clean_sort == "id" else Tenant.created_at.desc()
             t_res = await db.execute(
                 select(Tenant)
-                .options(selectinload(Tenant.users), selectinload(Tenant.assistant))
+                .options(
+                    selectinload(Tenant.users),
+                    selectinload(Tenant.assistants),
+                    selectinload(Tenant.plan),
+                )
                 .where(Tenant.id.in_(ids))
-                .order_by(Tenant.created_at.desc())
+                .order_by(order_col)
             )
             tenants = list(t_res.scalars().all())
     else:
-        t_query = (
-            select(Tenant)
-            .options(selectinload(Tenant.users), selectinload(Tenant.assistant))
-            .order_by(Tenant.created_at.desc())
-            .limit(100)
+        tenants, _, _, _ = await admin_svc.list_tenants_paginated(
+            page=0, per_page=100, status_filter=clean_status, sort_by=clean_sort
         )
-        tenants = list((await db.execute(t_query)).scalars().all())
 
     p_query = (
         select(Payment)
@@ -879,6 +1140,9 @@ async def admin_dashboard(
     supervisor = getattr(request.app.state, "bot_supervisor", None)
     health = await collect_system_health(bot_supervisor=supervisor, include_waha=False)
 
+    from app.services.keepalive import keepalive_service
+    from app.services.settings_service import get_masked_admin_settings
+
     return templates.TemplateResponse(
         request=request,
         name="admin.html",
@@ -887,6 +1151,8 @@ async def admin_dashboard(
             "tenants": tenants,
             "payments": payments,
             "search_query": q or "",
+            "status_filter": clean_status,
+            "sort_by": clean_sort,
             "metrics": metrics,
             "health": health,
             "total_tenants": metrics["total_tenants"],
@@ -896,6 +1162,10 @@ async def admin_dashboard(
             "price": settings.SUBSCRIPTION_PRICE_BRL,
             "days": settings.SUBSCRIPTION_DAYS,
             "base_url": settings.BASE_PUBLIC_URL,
+            "admin_settings": get_masked_admin_settings(),
+            "keepalive_stats": keepalive_service.get_stats(),
+            "edenai_usage": edenai_usage,
+            "plans": [plans_map["single"], plans_map["duo"]],
         }
     )
 
@@ -908,6 +1178,7 @@ async def admin_create_tenant(
     password: str | None = Form(None),
     days: int = Form(30),
     telegram_id: str | None = Form(None),
+    plan_code: str = Form("single"),
     db: AsyncSession = Depends(get_db)
 ):
     """Cria manualmente um novo cliente, login web e assistente pelo painel admin."""
@@ -933,6 +1204,7 @@ async def admin_create_tenant(
         password=password,
         days=days,
         telegram_id=parsed_tg_id,
+        plan_code=plan_code,
     )
     if err or not tenant or not created_user:
         return responses.HTMLResponse(
@@ -964,14 +1236,23 @@ async def admin_tenant_detail(
     if user.role != "admin":
         return responses.RedirectResponse(url="/dashboard", status_code=status.HTTP_302_FOUND)
 
-    from app.services.admin_service import AdminService
+    from app.services.admin_service import AdminService, pick_target_user
+    from app.services.plan_service import (
+        count_active_assistants,
+        ensure_plans_seeded,
+        get_tenant_period_usage,
+    )
 
     detail = await AdminService(db).get_tenant_detail(tenant_id)
     if not detail:
         return responses.RedirectResponse(url="/admin", status_code=status.HTTP_302_FOUND)
 
+    plans_map = await ensure_plans_seeded(db)
     tenant = detail["tenant"]
-    target_user = tenant.users[0] if tenant.users else None
+    plan = detail["plan"]
+    target_user = pick_target_user(tenant.users)
+    active_count = await count_active_assistants(db, tenant.id)
+    usage = await get_tenant_period_usage(db, tenant, plan)
 
     return templates.TemplateResponse(
         request=request,
@@ -979,13 +1260,43 @@ async def admin_tenant_detail(
         context={
             "user": user,
             "tenant": tenant,
+            "plan": plan,
+            "plans": [plans_map["single"], plans_map["duo"]],
             "target_user": target_user,
+            "assistants": tenant.assistants,
             "assistant": tenant.assistant,
+            "active_assistants_count": active_count,
+            "edenai_usage": usage,
             "payments": detail["payments"],
             "paid_count": detail["paid_count"],
             "total_spent": detail["total_spent"],
             "days_cycle": settings.SUBSCRIPTION_DAYS,
         }
+    )
+
+
+@web_router.post("/admin/tenant/{tenant_id}/plan")
+async def admin_change_tenant_plan(
+    tenant_id: str,
+    request: Request,
+    plan_code: str = Form(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """Altera o plano do cliente (single/duo) sem apagar assistentes já configurados."""
+    user = await get_web_user(request, db)
+    if not user or user.role != "admin":
+        return responses.Response("Acesso negado", status_code=403)
+
+    from app.services.admin_service import AdminService
+
+    _, plan, err = await AdminService(db).change_tenant_plan(tenant_id, plan_code)
+    if err or not plan:
+        return responses.HTMLResponse(
+            f'<span class="text-xs text-red-400 font-semibold">⚠️ {html.escape(err or "Erro ao alterar plano.")}</span>',
+            status_code=400,
+        )
+    return responses.HTMLResponse(
+        f'<span class="text-xs text-emerald-400 font-semibold">✅ Plano alterado para {html.escape(plan.display_name)} ({plan.max_assistants} assistentes)!</span>'
     )
 
 
@@ -1044,6 +1355,7 @@ async def admin_reset_user_password(
     tenant_id: str,
     request: Request,
     new_password: str | None = Form(None),
+    user_id: str | None = Form(None),
     db: AsyncSession = Depends(get_db)
 ):
     """Redefine ou gera nova senha segura para o login do cliente."""
@@ -1054,7 +1366,7 @@ async def admin_reset_user_password(
     from app.services.admin_service import AdminService
 
     try:
-        res = await AdminService(db).reset_user_password(tenant_id, new_password=new_password)
+        res = await AdminService(db).reset_user_password(tenant_id, new_password=new_password, user_id=user_id)
     except ValueError as exc:
         return responses.HTMLResponse(
             f'<div class="p-3 rounded-lg bg-red-500/10 border border-red-500/30 text-red-300 text-xs">⚠️ {html.escape(str(exc))}</div>',
@@ -1079,6 +1391,7 @@ async def admin_update_user_email(
     tenant_id: str,
     request: Request,
     email: str = Form(...),
+    user_id: str | None = Form(None),
     db: AsyncSession = Depends(get_db)
 ):
     """Altera o e-mail de login de um cliente."""
@@ -1088,7 +1401,7 @@ async def admin_update_user_email(
 
     from app.services.admin_service import AdminService
 
-    updated_user, err = await AdminService(db).update_user_email(tenant_id, email)
+    updated_user, err = await AdminService(db).update_user_email(tenant_id, email, user_id=user_id)
     if err or not updated_user:
         return responses.HTMLResponse(
             f'<span class="text-xs text-red-400 font-semibold">⚠️ {html.escape(err or "Erro ao atualizar e-mail.")}</span>',
@@ -1109,6 +1422,7 @@ async def admin_update_tenant_assistant(
     llm_model: str = Form(...),
     system_prompt: str = Form(...),
     api_key: str | None = Form(None),
+    assistant_id: str | None = Form(None),
     business_hours_enabled: bool | None = Form(False),
     business_hours_start: str = Form("08:00"),
     business_hours_end: str = Form("18:00"),
@@ -1131,6 +1445,7 @@ async def admin_update_tenant_assistant(
         business_hours_enabled=bool(business_hours_enabled),
         business_hours_start=business_hours_start,
         business_hours_end=business_hours_end,
+        assistant_id=assistant_id,
     )
     if not assistant:
         return responses.Response("Assistente não encontrado", status_code=404)
@@ -1145,6 +1460,7 @@ async def admin_control_tenant_waha(
     tenant_id: str,
     action: str,
     request: Request,
+    assistant_id: str | None = Query(None),
     db: AsyncSession = Depends(get_db)
 ):
     """Inicia, para ou consulta a sessão WAHA de um cliente pelo painel admin."""
@@ -1157,11 +1473,126 @@ async def admin_control_tenant_waha(
     if action not in ("start", "stop", "status"):
         return responses.Response("Ação inválida", status_code=400)
 
-    res = await AdminService(db).control_waha_session(tenant_id, action)
+    res = await AdminService(db).control_waha_session(tenant_id, action, assistant_id=assistant_id)
     status_str = html.escape(str(res.get("status", "UNKNOWN")))
     color = "text-emerald-400" if status_str in ("WORKING", "STARTING", "SCAN_QR_CODE") else "text-amber-400"
     return responses.HTMLResponse(
         f'<span class="text-xs {color} font-semibold">📡 WAHA Status: {status_str}</span>'
+    )
+
+
+@web_router.post("/admin/tenant/{tenant_id}/assistant/create")
+async def admin_create_tenant_assistant(
+    tenant_id: str,
+    request: Request,
+    bot_name: str = Form("Assistente WhatsApp 2"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Cria novo slot de assistente para o cliente pelo painel admin."""
+    user = await get_web_user(request, db)
+    if not user or user.role != "admin":
+        return responses.Response("Acesso negado", status_code=403)
+
+    from app.services.admin_service import AdminService
+
+    asst, err = await AdminService(db).create_tenant_assistant_slot(tenant_id, bot_name=bot_name)
+    if err or not asst:
+        return responses.HTMLResponse(
+            f'<span class="text-xs text-red-400 font-semibold">⚠️ {html.escape(err or "Erro ao criar slot.")}</span>',
+            status_code=400,
+        )
+    resp = responses.HTMLResponse(
+        f'<span class="text-xs text-emerald-400 font-semibold">✅ Slot #{asst.slot_index} criado!</span>'
+    )
+    resp.headers["HX-Refresh"] = "true"
+    return resp
+
+
+@web_router.post("/admin/tenant/{tenant_id}/notify")
+async def admin_notify_tenant_telegram(
+    tenant_id: str,
+    request: Request,
+    message: str = Form(...),
+    db: AsyncSession = Depends(get_db),
+):
+    """Envia mensagem de suporte pelo bot do Telegram diretamente ao cliente."""
+    user = await get_web_user(request, db)
+    if not user or user.role != "admin":
+        return responses.Response("Acesso negado", status_code=403)
+
+    from app.services.admin_service import AdminService
+
+    ok, err = await AdminService(db).notify_tenant_telegram(tenant_id, message)
+    if not ok:
+        return responses.HTMLResponse(
+            f'<span class="text-xs text-red-400 font-semibold">⚠️ {html.escape(err or "Erro ao enviar.")}</span>',
+            status_code=400,
+        )
+    return responses.HTMLResponse(
+        '<span class="text-xs text-emerald-400 font-semibold">✅ Mensagem entregue no Telegram do cliente!</span>'
+    )
+
+
+@web_router.get("/admin/export/tenants.csv")
+async def admin_export_tenants_csv(
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Exporta lista completa de clientes com ID, login, plano e validade em CSV seguro."""
+    user = await get_web_user(request, db)
+    if not user or user.role != "admin":
+        return responses.Response("Acesso negado", status_code=403)
+
+    from app.services.admin_service import pick_target_user
+
+    stmt = (
+        select(Tenant)
+        .options(selectinload(Tenant.users), selectinload(Tenant.assistants), selectinload(Tenant.plan))
+        .order_by(Tenant.id.asc())
+    )
+    tenants = list((await db.execute(stmt)).scalars().all())
+
+    def _csv_safe(val: object) -> str:
+        s = str(val if val is not None else "")
+        if s.startswith(("=", "+", "-", "@", "\t", "\r")):
+            return "'" + s
+        return s
+
+    buf = io.StringIO()
+    writer = csv.writer(buf)
+    writer.writerow([
+        "id",
+        "name",
+        "login_email",
+        "telegram_id",
+        "plan",
+        "active_assistants",
+        "max_assistants",
+        "is_active",
+        "subscription_active_until",
+        "created_at",
+    ])
+    for t in tenants:
+        u = pick_target_user(t.users)
+        active_cnt = sum(1 for a in (t.assistants or []) if a.is_active)
+        max_cnt = t.plan.max_assistants if t.plan else 1
+        writer.writerow([
+            _csv_safe(t.id),
+            _csv_safe(t.name),
+            _csv_safe(u.email if u else ""),
+            _csv_safe(t.telegram_id or ""),
+            _csv_safe(t.plan.display_name if t.plan else "Plano 1 Assistente"),
+            active_cnt,
+            max_cnt,
+            t.is_active,
+            t.subscription_active_until.isoformat() if t.subscription_active_until else "",
+            t.created_at.isoformat() if t.created_at else "",
+        ])
+
+    return responses.Response(
+        content=buf.getvalue(),
+        media_type="text/csv; charset=utf-8",
+        headers={"Content-Disposition": 'attachment; filename="zapflow_clientes.csv"'},
     )
 
 
@@ -1292,7 +1723,9 @@ async def admin_verify_payment_web(
     from app.providers.payment import get_payment_provider
     from app.services.admin_service import PAID_STATUSES, AdminService
     from app.services.payment_service import PaymentService
+    from app.services.settings_service import load_runtime_settings
 
+    await load_runtime_settings(db)
     payment = await AdminService(db).get_payment_detail(payment_id)
     if not payment:
         return responses.Response("Pagamento não encontrado", status_code=404)
@@ -1321,6 +1754,30 @@ async def admin_verify_payment_web(
     except Exception as exc:
         logger.warning(f"Erro ao verificar pagamento {payment_id}: {exc}")
         return responses.HTMLResponse('<span class="text-xs text-red-400">Erro na consulta</span>')
+
+
+@web_router.post("/admin/payment/{payment_id}/approve-manual")
+async def admin_approve_payment_manual_web(
+    payment_id: str,
+    request: Request,
+    db: AsyncSession = Depends(get_db),
+):
+    """Aprova manualmente um pagamento PIX conferido pelo admin fora do webhook."""
+    user = await get_web_user(request, db)
+    if not user or user.role != "admin":
+        return responses.Response("Acesso negado", status_code=403)
+
+    from app.services.admin_service import AdminService
+
+    ok, err = await AdminService(db).approve_payment_manual(payment_id)
+    if not ok:
+        return responses.HTMLResponse(
+            f'<span class="text-xs text-red-400 font-semibold">⚠️ {html.escape(err or "Erro ao aprovar.")}</span>',
+            status_code=400,
+        )
+    resp = responses.HTMLResponse('<span class="text-xs text-emerald-400 font-semibold">✅ Aprovado manualmente!</span>')
+    resp.headers["HX-Refresh"] = "true"
+    return resp
 
 
 @web_router.post("/admin/infra/test")
@@ -1378,4 +1835,196 @@ async def admin_save_settings(
 
     return responses.HTMLResponse(
         '<span class="text-emerald-400 font-semibold">✅ Parâmetros salvos com sucesso!</span>'
+    )
+
+
+@web_router.post("/admin/settings/gateway")
+async def admin_save_gateway_settings(
+    request: Request,
+    payment_gateway: str = Form(...),
+    pushinpay_api_url: str = Form(""),
+    pushinpay_token: str = Form(""),
+    pushinpay_webhook_secret: str = Form(""),
+    clear_pushinpay_webhook_secret: bool = Form(False),
+    mercado_pago_access_token: str = Form(""),
+    mercado_pago_webhook_secret: str = Form(""),
+    clear_mercado_pago_webhook_secret: bool = Form(False),
+    db: AsyncSession = Depends(get_db),
+):
+    """Salva e aplica imediatamente as configurações do Gateway PIX (PushinPay / Mercado Pago)."""
+    user = await get_web_user(request, db)
+    if not user or user.role != "admin":
+        return responses.Response("Acesso negado", status_code=403)
+
+    from app.services.settings_service import save_gateway_settings
+
+    try:
+        masked = await save_gateway_settings(
+            db,
+            payment_gateway=payment_gateway,
+            pushinpay_api_url=pushinpay_api_url,
+            pushinpay_token=pushinpay_token,
+            pushinpay_webhook_secret=pushinpay_webhook_secret,
+            clear_pushinpay_webhook_secret=clear_pushinpay_webhook_secret,
+            mercado_pago_access_token=mercado_pago_access_token,
+            mercado_pago_webhook_secret=mercado_pago_webhook_secret,
+            clear_mercado_pago_webhook_secret=clear_mercado_pago_webhook_secret,
+        )
+    except ValueError as exc:
+        return responses.HTMLResponse(
+            f'<span class="text-red-400 font-semibold">⚠️ {html.escape(str(exc))}</span>',
+            status_code=400,
+        )
+
+    gw_label = "PushinPay" if masked["payment_gateway"] == "pushinpay" else "Mercado Pago"
+    pp_mode = "Sandbox" if masked["pushinpay_sandbox"] else f"Ativo ({html.escape(masked['pushinpay_token_masked'])})"
+    mp_mode = "Sandbox" if masked["mercado_pago_sandbox"] else f"Ativo ({html.escape(masked['mercado_pago_token_masked'])})"
+
+    return responses.HTMLResponse(
+        f'<span class="text-emerald-400 font-semibold">✅ Gateway {gw_label} salvo e ativado com criptografia!</span>'
+        f'<span id="badge-active-gateway" hx-swap-oob="true" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">Ativo: {gw_label}</span>'
+        f'<span id="badge-pushinpay-status" hx-swap-oob="true" class="text-[11px] text-slate-400">{pp_mode}</span>'
+        f'<span id="badge-mp-status" hx-swap-oob="true" class="text-[11px] text-slate-400">{mp_mode}</span>'
+    )
+
+
+@web_router.post("/admin/settings/integrations")
+async def admin_save_integrations_settings(
+    request: Request,
+    waha_api_url: str = Form(""),
+    waha_api_key: str = Form(""),
+    clear_waha_api_key: bool = Form(False),
+    waha_webhook_secret: str = Form(""),
+    fivesim_api_key: str = Form(""),
+    clear_fivesim_api_key: bool = Form(False),
+    fivesim_country: str = Form("brazil"),
+    fivesim_operator: str = Form("any"),
+    db: AsyncSession = Depends(get_db),
+):
+    """Salva configurações dos gateways WAHA (WhatsApp) e 5sim (Números Virtuais Beta)."""
+    user = await get_web_user(request, db)
+    if not user or user.role != "admin":
+        return responses.Response("Acesso negado", status_code=403)
+
+    from app.services.settings_service import save_integrations_settings
+
+    try:
+        masked = await save_integrations_settings(
+            db,
+            waha_api_url=waha_api_url,
+            waha_api_key=waha_api_key,
+            clear_waha_api_key=clear_waha_api_key,
+            waha_webhook_secret=waha_webhook_secret,
+            fivesim_api_key=fivesim_api_key,
+            clear_fivesim_api_key=clear_fivesim_api_key,
+            fivesim_country=fivesim_country,
+            fivesim_operator=fivesim_operator,
+        )
+    except ValueError as exc:
+        return responses.HTMLResponse(
+            f'<span class="text-red-400 font-semibold">⚠️ {html.escape(str(exc))}</span>',
+            status_code=400,
+        )
+
+    waha_badge = html.escape(masked["waha_api_key_masked"] or "Sem API Key")
+    fivesim_badge = "Sandbox/Mock" if masked["fivesim_sandbox"] else html.escape(masked["fivesim_api_key_masked"])
+
+    return responses.HTMLResponse(
+        '<span class="text-emerald-400 font-semibold">✅ Integrações WAHA e 5sim salvas com sucesso!</span>'
+        f'<span id="badge-waha-key" hx-swap-oob="true" class="text-[11px] text-slate-400">Key: {waha_badge}</span>'
+        f'<span id="badge-5sim-key" hx-swap-oob="true" class="text-[11px] text-slate-400">5sim: {fivesim_badge}</span>'
+    )
+
+
+@web_router.post("/admin/settings/system")
+async def admin_save_system_settings(
+    request: Request,
+    base_public_url: str = Form(""),
+    admin_telegram_id: int = Form(...),
+    telegram_webhook_secret: str = Form(""),
+    clear_telegram_webhook_secret: bool = Form(False),
+    keepalive_enabled: bool = Form(False),
+    keepalive_interval_seconds: int = Form(180),
+    keepalive_ping_public_url: bool = Form(False),
+    db: AsyncSession = Depends(get_db),
+):
+    """Salva configurações operacionais (URL Pública, Admin Telegram, Keep-Alive anti-sleep)."""
+    user = await get_web_user(request, db)
+    if not user or user.role != "admin":
+        return responses.Response("Acesso negado", status_code=403)
+
+    from app.services.settings_service import (
+        save_system_runtime_settings,
+        sync_keepalive_lifecycle,
+    )
+
+    try:
+        masked = await save_system_runtime_settings(
+            db,
+            base_public_url=base_public_url,
+            admin_telegram_id=admin_telegram_id,
+            telegram_webhook_secret=telegram_webhook_secret,
+            clear_telegram_webhook_secret=clear_telegram_webhook_secret,
+            keepalive_enabled=keepalive_enabled,
+            keepalive_interval_seconds=keepalive_interval_seconds,
+            keepalive_ping_public_url=keepalive_ping_public_url,
+        )
+        active = await sync_keepalive_lifecycle()
+    except ValueError as exc:
+        return responses.HTMLResponse(
+            f'<span class="text-red-400 font-semibold">⚠️ {html.escape(str(exc))}</span>',
+            status_code=400,
+        )
+
+    ka_label = f"Ativo ({masked['keepalive_interval_seconds']}s)" if active else "Pausado"
+    return responses.HTMLResponse(
+        '<span class="text-emerald-400 font-semibold">✅ Configurações de Sistema e Keep-Alive aplicadas!</span>'
+        f'<span id="badge-keepalive-status" hx-swap-oob="true" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-slate-300">Keep-Alive: {ka_label}</span>'
+    )
+
+
+@web_router.post("/admin/settings/edenai")
+async def admin_save_edenai_settings(
+    request: Request,
+    edenai_api_key: str = Form(""),
+    clear_edenai_api_key: bool = Form(False),
+    edenai_default_model: str = Form("openai/gpt-latest"),
+    edenai_allowed_models: str = Form(""),
+    edenai_limit_single: int = Form(500),
+    edenai_limit_duo: int = Form(1500),
+    edenai_limit_fallback_msg: str = Form(""),
+    db: AsyncSession = Depends(get_db),
+):
+    """Salva credencial mestra Eden AI (criptografada Fernet), modelos curados e tetos de uso."""
+    user = await get_web_user(request, db)
+    if not user or user.role != "admin":
+        return responses.Response("Acesso negado", status_code=403)
+
+    from app.services.settings_service import save_edenai_settings
+
+    try:
+        masked = await save_edenai_settings(
+            db,
+            edenai_api_key=edenai_api_key,
+            clear_edenai_api_key=clear_edenai_api_key,
+            edenai_default_model=edenai_default_model,
+            edenai_allowed_models=edenai_allowed_models,
+            edenai_limit_single=edenai_limit_single,
+            edenai_limit_duo=edenai_limit_duo,
+            edenai_limit_fallback_msg=edenai_limit_fallback_msg,
+        )
+    except ValueError as exc:
+        return responses.HTMLResponse(
+            f'<span class="text-red-400 font-semibold">⚠️ {html.escape(str(exc))}</span>',
+            status_code=400,
+        )
+
+    eden_badge = (
+        f"Configurada ({html.escape(masked['edenai_api_key_masked'])})"
+        if masked["edenai_api_key_set"]
+        else "Não configurada"
+    )
+    return responses.HTMLResponse(
+        '<span class="text-emerald-400 font-semibold">✅ Configurações da Eden AI salvas com criptografia!</span>'
+        f'<span id="badge-edenai-key" hx-swap-oob="true" class="text-[11px] text-slate-400">Chave: {eden_badge}</span>'
     )

@@ -22,8 +22,8 @@
         {{ metrics.gateway_label }}
       </span>
       <a href="/dashboard" class="bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold px-3 py-2 rounded-lg border border-slate-600 transition flex items-center gap-1.5">
-        <span>📱</span>
-        <span>Meu Dashboard</span>
+        <span>⬅️</span>
+        <span>Voltar ao Dashboard</span>
       </a>
     </div>
   </div>
@@ -116,22 +116,37 @@
         <p class="text-xs text-slate-400">Consulte o login web de cada tenant, entre na conta para suporte ou gerencie validade/WAHA.</p>
       </div>
 
-      <!-- Busca de Clientes -->
-      <form method="get" action="/admin" class="flex items-center gap-2">
-        <input
-          type="text"
-          name="q"
-          value="{{ search_query }}"
-          placeholder="Buscar nome, email, @user ou ID..."
-          class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 w-56"
-        />
-        <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">
-          Buscar
-        </button>
-        {% if search_query %}
-        <a href="/admin" class="text-xs text-slate-400 hover:text-white px-2">Limpar</a>
-        {% endif %}
-      </form>
+      <!-- Busca, Filtro & Ordenação por ID -->
+      <div class="flex flex-wrap items-center gap-2">
+        <form method="get" action="/admin" class="flex flex-wrap items-center gap-2">
+          <input
+            type="text"
+            name="q"
+            value="{{ search_query }}"
+            placeholder="Buscar ID, nome, email ou @user..."
+            class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-1.5 text-xs text-white focus:outline-none focus:border-indigo-500 w-56"
+          />
+          <select name="status" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+            <option value="a" {% if status_filter == 'a' %}selected{% endif %}>Todos Status</option>
+            <option value="act" {% if status_filter == 'act' %}selected{% endif %}>🟢 Ativos</option>
+            <option value="exp" {% if status_filter == 'exp' %}selected{% endif %}>🔴 Expirados</option>
+            <option value="susp" {% if status_filter == 'susp' %}selected{% endif %}>⛔ Suspensos</option>
+          </select>
+          <select name="sort" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-1.5 text-xs text-white">
+            <option value="recent" {% if sort_by == 'recent' %}selected{% endif %}>Mais recentes</option>
+            <option value="id" {% if sort_by == 'id' %}selected{% endif %}>Ordenar por ID</option>
+          </select>
+          <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+            Filtrar
+          </button>
+          {% if search_query or status_filter != 'a' or sort_by != 'recent' %}
+          <a href="/admin" class="text-xs text-slate-400 hover:text-white px-2">Limpar</a>
+          {% endif %}
+        </form>
+        <a href="/admin/export/tenants.csv" class="bg-slate-700 hover:bg-slate-600 text-slate-200 text-xs font-semibold px-3 py-1.5 rounded-lg border border-slate-600 transition">
+          📥 CSV
+        </a>
+      </div>
     </div>
 
     <!-- Criar Novo Cliente Manualmente -->
@@ -145,6 +160,10 @@
         <input type="text" name="password" placeholder="Senha (vazio = gerar)" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
         <input type="number" name="days" value="{{ days }}" min="0" required placeholder="Dias" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white" />
         <div class="flex gap-2">
+          <select name="plan_code" class="bg-slate-900 border border-slate-700 rounded-lg px-2 py-2 text-xs text-white">
+            <option value="single">1 Assist.</option>
+            <option value="duo">2 Assist.</option>
+          </select>
           <input type="text" name="telegram_id" placeholder="Telegram ID (opc.)" class="bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-xs text-white w-full" />
           <button type="submit" class="bg-emerald-600 hover:bg-emerald-500 text-white text-xs font-semibold px-4 py-2 rounded-lg whitespace-nowrap transition">
             Criar
@@ -158,25 +177,33 @@
       <table class="w-full text-left text-sm text-slate-200">
         <thead class="text-xs uppercase bg-slate-900/60 text-slate-400 border-b border-slate-700">
           <tr>
-            <th class="px-4 py-3">Cliente / Tenant</th>
-            <th class="px-4 py-3">Login Web (E-mail) & Telegram</th>
-            <th class="px-4 py-3">Status & WAHA</th>
+            <th class="px-4 py-3">ID do Cliente</th>
+            <th class="px-4 py-3">Cliente</th>
+            <th class="px-4 py-3">Login Web (E-mail) &amp; Telegram</th>
+            <th class="px-4 py-3">Status &amp; WAHA</th>
             <th class="px-4 py-3">Validade</th>
             <th class="px-4 py-3 text-right">Ações</th>
           </tr>
         </thead>
         <tbody class="divide-y divide-slate-700/60" id="tenants-table-body">
           {% for t in tenants %}
-          {% set owner_user = t.users[0] if t.users else None %}
+          {% set non_admins = t.users | rejectattr('role', 'equalto', 'admin') | list %}
+          {% set owner_user = non_admins[0] if non_admins else (t.users[0] if t.users else None) %}
           <tr class="hover:bg-slate-700/30 transition">
-            <td class="px-4 py-3.5">
+            <td class="px-4 py-3.5 align-top">
+              <code class="text-[11px] font-mono bg-slate-900 px-2 py-1 rounded border border-slate-700 text-indigo-300 select-all block max-w-[160px] break-all">{{ t.id }}</code>
+            </td>
+            <td class="px-4 py-3.5 align-top">
               <div class="font-medium text-white">{{ t.name }}</div>
-              <div class="text-xs text-slate-400 font-mono">{{ t.id[:8] }}...</div>
             </td>
             <td class="px-4 py-3.5 text-xs">
-              {% if owner_user %}
-              <div class="font-mono text-indigo-300 select-all">{{ owner_user.email }}</div>
-              <div class="text-[11px] text-slate-400">Role: {{ owner_user.role }}</div>
+              {% if t.users %}
+                {% for u in t.users %}
+                <div class="mb-1">
+                  <div class="font-mono text-indigo-300 select-all">{{ u.email }}</div>
+                  <div class="text-[10px] text-slate-400">Role: {{ u.role }}</div>
+                </div>
+                {% endfor %}
               {% else %}
               <div class="text-slate-500 italic">Sem usuário web</div>
               {% endif %}
@@ -202,9 +229,14 @@
                 </span>
                 {% endif %}
               </div>
+              {% set active_assts = t.assistants | selectattr('is_active') | list %}
+              {% set max_assts = t.plan.max_assistants if t.plan else 1 %}
+              <div class="text-[11px] font-mono text-indigo-300">
+                {{ t.plan.display_name if t.plan else 'Plano 1 Assistente' }} ({{ active_assts|length }}/{{ max_assts }})
+              </div>
               {% if t.assistant %}
               <div class="text-[11px] font-mono text-slate-400">
-                WAHA: <span class="{% if t.assistant.waha_status == 'WORKING' %}text-emerald-400{% else %}text-slate-300{% endif %}">{{ t.assistant.waha_status }}</span>
+                WAHA #1: <span class="{% if t.assistant.waha_status == 'WORKING' %}text-emerald-400{% else %}text-slate-300{% endif %}">{{ t.assistant.waha_status }}</span>
               </div>
               {% endif %}
             </td>
@@ -240,7 +272,17 @@
                   ➕ +{{ days }}d
                 </button>
               </div>
-              <div id="extend-alert-{{ t.id }}" class="text-xs text-emerald-400 mt-1"></div>
+              {% if owner_user %}
+              <details class="mt-1.5 text-left">
+                <summary class="cursor-pointer text-[11px] text-amber-300 hover:text-amber-200 select-none inline-block">🔐 Trocar Senha ({{ owner_user.email }})</summary>
+                <form hx-post="/admin/tenant/{{ t.id }}/reset-password" hx-target="#extend-alert-{{ t.id }}" class="mt-1.5 flex items-center gap-1.5">
+                  <input type="hidden" name="user_id" value="{{ owner_user.id }}" />
+                  <input type="text" name="new_password" placeholder="Nova senha (vazio=aleatória)" class="bg-slate-900 border border-slate-700 rounded px-2 py-1 text-[11px] text-white w-44" />
+                  <button type="submit" class="bg-amber-600 hover:bg-amber-500 text-white text-[11px] font-semibold px-2.5 py-1 rounded transition">Salvar</button>
+                </form>
+              </details>
+              {% endif %}
+              <div id="extend-alert-{{ t.id }}" class="text-xs text-emerald-400 mt-1 text-left"></div>
             </td>
           </tr>
           {% endfor %}
@@ -302,15 +344,27 @@
               {{ p.created_at.strftime('%d/%m/%Y %H:%M') }}
             </td>
             <td class="px-4 py-3 text-right">
-              {% if p.status not in ['paid', 'approved'] and p.mercado_pago_id %}
-              <button
-                hx-post="/admin/payment/{{ p.id }}/verify"
-                hx-target="#pay-verify-{{ p.id }}"
-                hx-swap="innerHTML"
-                hx-disabled-elt="this"
-                class="bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 text-xs font-semibold px-2.5 py-1 rounded-lg border border-amber-500/30 transition">
-                🔍 Verificar PIX
-              </button>
+              {% if p.status not in ['paid', 'approved'] %}
+              <div class="flex items-center justify-end gap-1.5 flex-wrap">
+                {% if p.mercado_pago_id %}
+                <button
+                  hx-post="/admin/payment/{{ p.id }}/verify"
+                  hx-target="#pay-verify-{{ p.id }}"
+                  hx-swap="innerHTML"
+                  hx-disabled-elt="this"
+                  class="bg-amber-500/20 hover:bg-amber-500/40 text-amber-300 text-xs font-semibold px-2.5 py-1 rounded-lg border border-amber-500/30 transition">
+                  🔍 Verificar
+                </button>
+                {% endif %}
+                <button
+                  hx-post="/admin/payment/{{ p.id }}/approve-manual"
+                  hx-target="#pay-verify-{{ p.id }}"
+                  hx-confirm="Confirmar manualmente este pagamento PIX e liberar o acesso do cliente?"
+                  hx-disabled-elt="this"
+                  class="bg-emerald-600/20 hover:bg-emerald-600 text-emerald-300 hover:text-white text-xs font-semibold px-2.5 py-1 rounded-lg border border-emerald-500/30 transition">
+                  ✅ Aprovar Manual
+                </button>
+              </div>
               <div id="pay-verify-{{ p.id }}" class="mt-1"></div>
               {% else %}
               <span class="text-xs text-slate-500">—</span>
@@ -323,71 +377,562 @@
     </div>
   </div>
 
-  <!-- Seção 3: Configurações Globais do SaaS & Webhooks -->
-  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
-    <!-- Configuração de Preço e Assinatura -->
-    <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-4">
-      <h3 class="text-base font-bold text-white flex items-center gap-2">
-        <span>⚙️</span>
-        <span>Parâmetros de Assinatura (Persistidos no Banco)</span>
-      </h3>
-      <form hx-post="/admin/settings/save" hx-target="#settings-alert" class="space-y-4">
-        <div>
-          <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Preço Mensal (R$)</label>
-          <input
-            type="number"
-            step="0.01"
-            name="price"
-            value="{{ "%.2f"|format(price) }}"
-            class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono"
-            required
-          />
-        </div>
-        <div>
-          <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Dias por Ciclo de Pagamento</label>
-          <input
-            type="number"
-            name="days"
-            value="{{ days }}"
-            class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono"
-            required
-          />
-        </div>
-        <button
-          type="submit"
-          class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs py-2.5 px-4 rounded-lg shadow-md transition">
-          Salvar Parâmetros
-        </button>
-        <div id="settings-alert" class="text-xs"></div>
-      </form>
+  <!-- Seção 3: Central Avançada de Configurações do SaaS -->
+  <div class="space-y-6" id="admin-settings-center">
+    <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+      <div>
+        <h2 class="text-lg font-bold text-white flex items-center gap-2">
+          <span>⚙️</span>
+          <span>Configurações Avançadas do SaaS (Persistidas com Criptografia)</span>
+        </h2>
+        <p class="text-xs text-slate-400">
+          Tokens e secrets salvos aqui são criptografados via Fernet no banco e aplicados em tempo real sem reiniciar o servidor. Campos de senha em branco mantêm o valor atual.
+        </p>
+      </div>
+      <div class="flex flex-wrap items-center gap-2">
+        <span id="badge-active-gateway" class="text-[11px] font-bold px-2.5 py-1 rounded-full bg-indigo-500/20 text-indigo-300 border border-indigo-500/30">
+          Ativo: {{ 'PushinPay' if admin_settings.payment_gateway == 'pushinpay' else 'Mercado Pago' }}
+        </span>
+        <span id="badge-keepalive-status" class="text-[11px] font-semibold px-2.5 py-1 rounded-full bg-slate-900 border border-slate-700 text-slate-300">
+          Keep-Alive: {{ ('Ativo (' ~ admin_settings.keepalive_interval_seconds ~ 's)') if admin_settings.keepalive_enabled else 'Pausado' }}
+        </span>
+      </div>
     </div>
 
-    <!-- Informações de Integração Webhooks -->
-    <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-4">
-      <h3 class="text-base font-bold text-white flex items-center gap-2">
-        <span>🔗</span>
-        <span>URLs de Webhook & Segurança</span>
-      </h3>
-      <div class="space-y-3 text-xs">
-        <div>
-          <p class="text-slate-400 font-semibold mb-1">Webhook PushinPay PIX (Cash-In)</p>
-          <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 font-mono text-emerald-400 select-all break-all">
-            {{ base_url }}/api/v1/webhooks/pushinpay
+    <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+      <!-- Card 1: Gateway de Pagamento PIX (PushinPay & Mercado Pago) -->
+      <div class="lg:col-span-2 bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <span>💳</span>
+            <span>Gateway de Pagamento PIX</span>
+          </h3>
+          <button
+            type="button"
+            hx-post="/admin/infra/test"
+            hx-target="#gateway-test-result"
+            hx-swap="innerHTML"
+            hx-disabled-elt="this"
+            class="bg-slate-900 hover:bg-slate-700 text-emerald-300 border border-emerald-500/30 text-xs font-semibold px-3 py-1.5 rounded-lg transition">
+            🔍 Testar Conexão PIX & WAHA
+          </button>
+        </div>
+        <div id="gateway-test-result" class="text-xs"></div>
+
+        <form hx-post="/admin/settings/gateway" hx-target="#gateway-alert" class="space-y-5">
+          <div>
+            <label class="block text-xs font-semibold uppercase text-slate-400 mb-2">Gateway Ativo para Cobranças PIX</label>
+            <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+              <label class="flex items-center gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/70 cursor-pointer hover:border-indigo-500/60">
+                <input type="radio" name="payment_gateway" value="pushinpay" {% if admin_settings.payment_gateway == 'pushinpay' %}checked{% endif %} class="text-indigo-500 focus:ring-indigo-500" />
+                <div>
+                  <div class="text-sm font-bold text-white">PushinPay PIX</div>
+                  <div id="badge-pushinpay-status" class="text-[11px] text-slate-400">
+                    {{ 'Sandbox / Placeholder' if admin_settings.pushinpay_sandbox else ('Ativo (' ~ admin_settings.pushinpay_token_masked ~ ')') }}
+                  </div>
+                </div>
+              </label>
+              <label class="flex items-center gap-3 p-3 rounded-xl border border-slate-700 bg-slate-900/70 cursor-pointer hover:border-indigo-500/60">
+                <input type="radio" name="payment_gateway" value="mercadopago" {% if admin_settings.payment_gateway == 'mercadopago' %}checked{% endif %} class="text-indigo-500 focus:ring-indigo-500" />
+                <div>
+                  <div class="text-sm font-bold text-white">Mercado Pago PIX</div>
+                  <div id="badge-mp-status" class="text-[11px] text-slate-400">
+                    {{ 'Sandbox / Placeholder' if admin_settings.mercado_pago_sandbox else ('Ativo (' ~ admin_settings.mercado_pago_token_masked ~ ')') }}
+                  </div>
+                </div>
+              </label>
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-5">
+            <!-- Subbloco PushinPay -->
+            <div class="bg-slate-900/60 border border-slate-700/80 rounded-xl p-4 space-y-3">
+              <div class="text-xs font-bold uppercase tracking-wider text-emerald-400">Credenciais PushinPay</div>
+              <div>
+                <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">URL da API PushinPay</label>
+                <input
+                  type="url"
+                  name="pushinpay_api_url"
+                  value="{{ admin_settings.pushinpay_api_url }}"
+                  placeholder="https://api.pushinpay.com.br"
+                  class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Bearer Token PushinPay</label>
+                <input
+                  type="password"
+                  name="pushinpay_token"
+                  value=""
+                  autocomplete="new-password"
+                  placeholder="Atual: {{ admin_settings.pushinpay_token_masked or 'Não definido' }} (vazio = manter)"
+                  class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Webhook Secret PushinPay (?secret=)</label>
+                <input
+                  type="password"
+                  name="pushinpay_webhook_secret"
+                  value=""
+                  autocomplete="new-password"
+                  placeholder="Atual: {{ admin_settings.pushinpay_webhook_secret_masked or 'Desativado' }} (vazio = manter)"
+                  class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+                />
+                <label class="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
+                  <input type="checkbox" name="clear_pushinpay_webhook_secret" value="true" class="rounded bg-slate-900 border-slate-600" />
+                  <span>Limpar secret do webhook PushinPay</span>
+                </label>
+              </div>
+            </div>
+
+            <!-- Subbloco Mercado Pago -->
+            <div class="bg-slate-900/60 border border-slate-700/80 rounded-xl p-4 space-y-3">
+              <div class="text-xs font-bold uppercase tracking-wider text-sky-400">Credenciais Mercado Pago</div>
+              <div>
+                <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Access Token (APP_USR-...)</label>
+                <input
+                  type="password"
+                  name="mercado_pago_access_token"
+                  value=""
+                  autocomplete="new-password"
+                  placeholder="Atual: {{ admin_settings.mercado_pago_token_masked or 'Não definido' }} (vazio = manter)"
+                  class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Webhook Secret (x-signature)</label>
+                <input
+                  type="password"
+                  name="mercado_pago_webhook_secret"
+                  value=""
+                  autocomplete="new-password"
+                  placeholder="Atual: {{ admin_settings.mercado_pago_webhook_secret_masked or 'Desativado' }} (vazio = manter)"
+                  class="w-full bg-slate-950 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+                />
+                <label class="mt-1.5 inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
+                  <input type="checkbox" name="clear_mercado_pago_webhook_secret" value="true" class="rounded bg-slate-900 border-slate-600" />
+                  <span>Limpar secret do webhook Mercado Pago</span>
+                </label>
+              </div>
+              <p class="text-[11px] text-slate-400 leading-relaxed">
+                Dica: Em modo Sandbox/Placeholder (`pushinpay_token_placeholder` ou `TEST-0000...`), os pedidos PIX são simulados localmente. Insira o token real para gerar QR Codes de produção.
+              </p>
+            </div>
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3">
+            <button
+              type="submit"
+              class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs py-2.5 px-5 rounded-lg shadow-md transition">
+              💾 Salvar & Aplicar Gateway PIX
+            </button>
+            <div id="gateway-alert" class="text-xs"></div>
+          </div>
+        </form>
+      </div>
+
+      <!-- Card 2: Gateway WhatsApp (WAHA) & 5sim (Beta) -->
+      <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-4">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <span>💬</span>
+            <span>Gateway WAHA &amp; 5sim (Beta)</span>
+          </h3>
+          <div class="flex items-center gap-2">
+            <span id="badge-waha-key" class="text-[11px] text-slate-400">Key: {{ admin_settings.waha_api_key_masked or 'Sem API Key' }}</span>
+            <span id="badge-5sim-key" class="text-[11px] text-slate-400">5sim: {{ 'Sandbox/Mock' if admin_settings.fivesim_sandbox else admin_settings.fivesim_api_key_masked }}</span>
           </div>
         </div>
 
-        <div>
-          <p class="text-slate-400 font-semibold mb-1">Webhook Telegram Bot</p>
-          <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 font-mono text-indigo-300 select-all break-all">
-            {{ base_url }}/api/v1/webhooks/telegram
+        <form hx-post="/admin/settings/integrations" hx-target="#integrations-alert" class="space-y-3.5">
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">URL do Servidor WAHA</label>
+            <input
+              type="url"
+              name="waha_api_url"
+              value="{{ admin_settings.waha_api_url }}"
+              placeholder="http://localhost:3000"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+            />
           </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">WAHA API Key</label>
+              <input
+                type="password"
+                name="waha_api_key"
+                value=""
+                autocomplete="new-password"
+                placeholder="{{ admin_settings.waha_api_key_masked or 'Opcional' }} (vazio = manter)"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+              />
+              <label class="mt-1 inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
+                <input type="checkbox" name="clear_waha_api_key" value="true" class="rounded bg-slate-900 border-slate-600" />
+                <span>Limpar WAHA API Key</span>
+              </label>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">WAHA HMAC-SHA512 Secret</label>
+              <input
+                type="password"
+                name="waha_webhook_secret"
+                value=""
+                autocomplete="new-password"
+                placeholder="Atual: {{ admin_settings.waha_webhook_secret_masked }} (vazio = manter)"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          <hr class="border-slate-700/70" />
+
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">5sim API Key (Números Virtuais Beta)</label>
+            <input
+              type="password"
+              name="fivesim_api_key"
+              value=""
+              autocomplete="new-password"
+              placeholder="{{ 'Sandbox/Mock' if admin_settings.fivesim_sandbox else ('Atual: ' ~ admin_settings.fivesim_api_key_masked) }} (vazio = manter)"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+            />
+            <label class="mt-1 inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
+              <input type="checkbox" name="clear_fivesim_api_key" value="true" class="rounded bg-slate-900 border-slate-600" />
+              <span>Limpar chave 5sim (voltar para Sandbox)</span>
+            </label>
+          </div>
+          <div class="grid grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">País Padrão 5sim</label>
+              <input
+                type="text"
+                name="fivesim_country"
+                value="{{ admin_settings.fivesim_country }}"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Operadora Padrão 5sim</label>
+              <input
+                type="text"
+                name="fivesim_operator"
+                value="{{ admin_settings.fivesim_operator }}"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          <button
+            type="submit"
+            class="bg-emerald-600 hover:bg-emerald-500 text-white font-semibold text-xs py-2.5 px-4 rounded-lg shadow-md transition">
+            Salvar Integrações WAHA &amp; 5sim
+          </button>
+          <div id="integrations-alert" class="text-xs"></div>
+        </form>
+      </div>
+
+      <!-- Card 3: Sistema, URL Pública, Keep-Alive & Segurança Admin -->
+      <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-5">
+        <div class="flex items-center justify-between gap-2">
+          <h3 class="text-base font-bold text-white flex items-center gap-2">
+            <span>🛡️</span>
+            <span>Sistema, URL Pública &amp; Keep-Alive</span>
+          </h3>
+          <span class="text-[11px] font-mono px-2 py-0.5 rounded bg-slate-900 border border-slate-700 text-slate-300">
+            Bot: {{ admin_settings.telegram_mode }}
+          </span>
         </div>
 
-        <div>
-          <p class="text-slate-400 font-semibold mb-1">Webhook WAHA WhatsApp</p>
-          <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 font-mono text-slate-300 select-all break-all">
-            {{ base_url }}/api/v1/webhooks/waha
+        <form hx-post="/admin/settings/system" hx-target="#system-alert" class="space-y-3.5">
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">URL Pública Base (BASE_PUBLIC_URL)</label>
+            <input
+              type="url"
+              name="base_public_url"
+              value="{{ admin_settings.base_public_url }}"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+              required
+            />
           </div>
+          <div class="grid grid-cols-1 sm:grid-cols-2 gap-3">
+            <div>
+              <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Telegram ID do Master Admin</label>
+              <input
+                type="number"
+                name="admin_telegram_id"
+                value="{{ admin_settings.admin_telegram_id }}"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+                required
+              />
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Intervalo Keep-Alive (segundos)</label>
+              <input
+                type="number"
+                min="30"
+                max="3600"
+                name="keepalive_interval_seconds"
+                value="{{ admin_settings.keepalive_interval_seconds }}"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+                required
+              />
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Telegram Webhook Secret Header</label>
+            <input
+              type="password"
+              name="telegram_webhook_secret"
+              value=""
+              autocomplete="new-password"
+              placeholder="Atual: {{ admin_settings.telegram_webhook_secret_masked or 'Desativado' }} (vazio = manter)"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+            />
+            <label class="mt-1 inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
+              <input type="checkbox" name="clear_telegram_webhook_secret" value="true" class="rounded bg-slate-900 border-slate-600" />
+              <span>Limpar Telegram Webhook Secret</span>
+            </label>
+          </div>
+
+          <div class="flex flex-col sm:flex-row sm:items-center gap-4 pt-1 text-xs text-slate-300">
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" name="keepalive_enabled" value="true" {% if admin_settings.keepalive_enabled %}checked{% endif %} class="rounded bg-slate-900 border-slate-600 text-indigo-500" />
+              <span>Keep-Alive Ativo ({{ keepalive_stats.successful_pings }} ok / {{ keepalive_stats.failed_pings }} falhas)</span>
+            </label>
+            <label class="inline-flex items-center gap-2 cursor-pointer">
+              <input type="checkbox" name="keepalive_ping_public_url" value="true" {% if admin_settings.keepalive_ping_public_url %}checked{% endif %} class="rounded bg-slate-900 border-slate-600 text-indigo-500" />
+              <span>Pingar URL Pública</span>
+            </label>
+          </div>
+
+          <button
+            type="submit"
+            class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs py-2.5 px-4 rounded-lg shadow-md transition">
+            Aplicar Sistema &amp; Keep-Alive
+          </button>
+          <div id="system-alert" class="text-xs"></div>
+        </form>
+
+        <hr class="border-slate-700/70" />
+
+        <!-- Alterar Senha do Próprio Admin -->
+        <form hx-post="/web/account/change-password" hx-target="#admin-pwd-alert" class="space-y-2.5">
+          <div class="text-xs font-bold uppercase tracking-wider text-amber-300">🔑 Alterar Senha do Admin ({{ user.email }})</div>
+          <div class="grid grid-cols-1 sm:grid-cols-3 gap-2">
+            <input type="password" name="current_password" placeholder="Senha atual" required class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white text-xs" />
+            <input type="password" name="new_password" minlength="6" placeholder="Nova senha (min 6)" required class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white text-xs" />
+            <input type="password" name="confirm_password" minlength="6" placeholder="Confirmar senha" required class="bg-slate-900 border border-slate-700 rounded-lg px-2.5 py-1.5 text-white text-xs" />
+          </div>
+          <div class="flex items-center gap-3">
+            <button type="submit" class="bg-amber-600 hover:bg-amber-500 text-white font-semibold text-xs px-3 py-1.5 rounded-lg transition">
+              Atualizar Senha Admin
+            </button>
+            <div id="admin-pwd-alert" class="text-xs"></div>
+          </div>
+        </form>
+      </div>
+
+      <!-- Card 4: Parâmetros de Assinatura (compatível com /admin/settings/save) -->
+      <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-4">
+        <h3 class="text-base font-bold text-white flex items-center gap-2">
+          <span>💰</span>
+          <span>Parâmetros de Assinatura (Persistidos no Banco)</span>
+        </h3>
+        <form hx-post="/admin/settings/save" hx-target="#settings-alert" class="space-y-4">
+          <div>
+            <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Preço Mensal (R$)</label>
+            <input
+              type="number"
+              step="0.01"
+              name="price"
+              value="{{ "%.2f"|format(price) }}"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono"
+              required
+            />
+          </div>
+          <div>
+            <label class="block text-xs font-semibold uppercase text-slate-400 mb-1">Dias por Ciclo de Pagamento</label>
+            <input
+              type="number"
+              name="days"
+              value="{{ days }}"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-sm focus:outline-none focus:border-indigo-500 font-mono"
+              required
+            />
+          </div>
+          <button
+            type="submit"
+            class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs py-2.5 px-4 rounded-lg shadow-md transition">
+            Salvar Parâmetros
+          </button>
+          <div id="settings-alert" class="text-xs"></div>
+        </form>
+      </div>
+
+      <!-- Card 5: URLs de Webhook & Segurança -->
+      <div class="bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-4">
+        <h3 class="text-base font-bold text-white flex items-center gap-2">
+          <span>🔗</span>
+          <span>URLs de Webhook &amp; Segurança</span>
+        </h3>
+        <div class="space-y-3 text-xs">
+          <div>
+            <p class="text-slate-400 font-semibold mb-1">Webhook PushinPay PIX (Cash-In)</p>
+            <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 font-mono text-emerald-400 select-all break-all">
+              {{ admin_settings.base_public_url }}/api/v1/webhooks/pushinpay
+            </div>
+          </div>
+
+          <div>
+            <p class="text-slate-400 font-semibold mb-1">Webhook Mercado Pago PIX</p>
+            <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 font-mono text-sky-400 select-all break-all">
+              {{ admin_settings.base_public_url }}/api/v1/webhooks/mercadopago
+            </div>
+          </div>
+
+          <div>
+            <p class="text-slate-400 font-semibold mb-1">Webhook Telegram Bot</p>
+            <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 font-mono text-indigo-300 select-all break-all">
+              {{ admin_settings.base_public_url }}/api/v1/webhooks/telegram
+            </div>
+          </div>
+
+          <div>
+            <p class="text-slate-400 font-semibold mb-1">Webhook WAHA WhatsApp (HMAC-SHA512)</p>
+            <div class="bg-slate-900 p-2.5 rounded-lg border border-slate-700 font-mono text-slate-300 select-all break-all">
+              {{ admin_settings.base_public_url }}/api/v1/webhooks/waha
+            </div>
+          </div>
+        </div>
+      </div>
+
+      <!-- Card 6: Eden AI (Provedor Gerenciado) & Controle de Consumo -->
+      <div class="lg:col-span-2 bg-slate-800/70 border border-slate-700 rounded-2xl p-6 shadow-xl space-y-5">
+        <div class="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-2">
+          <div>
+            <h3 class="text-base font-bold text-white flex items-center gap-2">
+              <span>⚡</span>
+              <span>Eden AI (Provedor Gerenciado) &amp; Teto de Consumo</span>
+            </h3>
+            <p class="text-xs text-slate-400">Chave única da plataforma (criptografada com Fernet) com alertas críticos imediatos em 401/402.</p>
+          </div>
+          <span id="badge-edenai-key" class="text-[11px] text-slate-400">
+            Chave: {{ ('Configurada (' ~ admin_settings.edenai_api_key_masked ~ ')') if admin_settings.edenai_api_key_set else 'Não configurada' }}
+          </span>
+        </div>
+
+        <form hx-post="/admin/settings/edenai" hx-target="#edenai-alert" class="space-y-4">
+          <div class="grid grid-cols-1 md:grid-cols-2 gap-4">
+            <div>
+              <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Chave API Eden AI (Plataforma)</label>
+              <input
+                type="password"
+                name="edenai_api_key"
+                value=""
+                autocomplete="new-password"
+                placeholder="Atual: {{ admin_settings.edenai_api_key_masked or 'Não configurada' }} (vazio = manter)"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+              />
+              <label class="mt-1 inline-flex items-center gap-1.5 text-[11px] text-slate-400 cursor-pointer">
+                <input type="checkbox" name="clear_edenai_api_key" value="true" class="rounded bg-slate-900 border-slate-600" />
+                <span>Limpar chave Eden AI</span>
+              </label>
+            </div>
+            <div>
+              <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Modelo Padrão Fallback (400 / 451)</label>
+              <input
+                type="text"
+                name="edenai_default_model"
+                value="{{ admin_settings.edenai_default_model }}"
+                placeholder="openai/gpt-latest"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+          </div>
+
+          <div class="grid grid-cols-1 md:grid-cols-3 gap-4">
+            <div class="md:col-span-2">
+              <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Modelos Permitidos no Painel (separados por vírgula)</label>
+              <input
+                type="text"
+                name="edenai_allowed_models"
+                value="{{ admin_settings.edenai_allowed_models }}"
+                class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono focus:outline-none focus:border-indigo-500"
+              />
+            </div>
+            <div class="grid grid-cols-2 gap-2">
+              <div>
+                <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Limite Plano 1</label>
+                <input
+                  type="number"
+                  min="1"
+                  name="edenai_limit_single"
+                  value="{{ admin_settings.edenai_limit_single }}"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono"
+                />
+              </div>
+              <div>
+                <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Limite Plano 2</label>
+                <input
+                  type="number"
+                  min="1"
+                  name="edenai_limit_duo"
+                  value="{{ admin_settings.edenai_limit_duo }}"
+                  class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs font-mono"
+                />
+              </div>
+            </div>
+          </div>
+
+          <div>
+            <label class="block text-[11px] font-semibold uppercase text-slate-400 mb-1">Mensagem de Fallback ao Atingir Teto</label>
+            <input
+              type="text"
+              name="edenai_limit_fallback_msg"
+              value="{{ admin_settings.edenai_limit_fallback_msg }}"
+              class="w-full bg-slate-900 border border-slate-700 rounded-lg px-3 py-2 text-white text-xs focus:outline-none focus:border-indigo-500"
+            />
+          </div>
+
+          <div class="flex flex-wrap items-center gap-3">
+            <button type="submit" class="bg-indigo-600 hover:bg-indigo-500 text-white font-semibold text-xs py-2.5 px-5 rounded-lg shadow transition">
+              💾 Salvar Configurações Eden AI
+            </button>
+            <div id="edenai-alert" class="text-xs"></div>
+          </div>
+        </form>
+
+        <!-- Dashboard de Consumo Eden AI por Tenant -->
+        <div class="pt-3 border-t border-slate-700/70 space-y-2">
+          <div class="text-xs font-bold uppercase tracking-wider text-slate-300">📊 Consumo Eden AI no Período Atual (por Tenant)</div>
+          {% if edenai_usage %}
+          <div class="overflow-x-auto">
+            <table class="w-full text-left text-xs text-slate-300">
+              <thead class="text-slate-400 uppercase bg-slate-900/60">
+                <tr>
+                  <th class="px-3 py-2">Tenant</th>
+                  <th class="px-3 py-2">Plano</th>
+                  <th class="px-3 py-2">Requisições / Teto</th>
+                  <th class="px-3 py-2">Tokens Estimados</th>
+                </tr>
+              </thead>
+              <tbody class="divide-y divide-slate-700/60">
+                {% for u in edenai_usage %}
+                <tr>
+                  <td class="px-3 py-2 font-semibold text-white">{{ u.tenant_name }}</td>
+                  <td class="px-3 py-2">{{ u.plan_name }}</td>
+                  <td class="px-3 py-2 font-mono">{{ u.requests_count }} / {{ u.limit }} ({{ u.pct }}%)</td>
+                  <td class="px-3 py-2 font-mono">{{ u.tokens_estimated }}</td>
+                </tr>
+                {% endfor %}
+              </tbody>
+            </table>
+          </div>
+          {% else %}
+          <p class="text-xs text-slate-500">Nenhuma requisição Eden AI registrada no ciclo atual.</p>
+          {% endif %}
         </div>
       </div>
     </div>
