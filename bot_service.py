@@ -6,7 +6,7 @@ import html
 import io
 import logging
 import secrets
-import sqlite3
+import threading
 import json
 import string
 import hmac
@@ -16,6 +16,8 @@ from datetime import datetime
 from typing import Dict, Any, List, Optional
 import httpx
 import qrcode
+
+from db_backend import DB_PATH, IS_POSTGRES, db_connect, db_label
 
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.exceptions import TelegramBadRequest
@@ -44,7 +46,6 @@ WEBSITE_URL = (os.getenv("WEBSITE_URL") or os.getenv("RENDER_EXTERNAL_URL") or "
 ADMIN_ID = int(os.getenv("ADMIN_ID", "1560345442"))
 FIVESIM_KEY = os.getenv("FIVESIM_KEY", "").strip()
 
-DB_PATH = os.getenv("DB_PATH", os.path.join(DATA_DIR, "brazilsms_users.db"))
 COUNTRIES_JSON_PATH = os.path.join(BASE_DIR, "5sim_whatsapp_countries.json")
 SERVICES_JSON_PATH = os.path.join(BASE_DIR, "5sim_all_services.json")
 BRAZIL_SERVICES_JSON_PATH = os.path.join(BASE_DIR, "5sim_brazil_services.json")
@@ -342,103 +343,100 @@ class BinancePayClient:
 
 # --- BANCO DE DADOS E PERSISTÊNCIA ---
 
-def _db_connect() -> sqlite3.Connection:
-    conn = sqlite3.connect(DB_PATH, timeout=30.0)
-    conn.execute("PRAGMA journal_mode=WAL")
-    conn.execute("PRAGMA busy_timeout=30000")
-    return conn
+_db_connect = db_connect
 
 
 def init_db():
     conn = _db_connect()
     cur = conn.cursor()
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS users (
-            user_id INTEGER PRIMARY KEY,
-            username TEXT,
-            balance REAL DEFAULT 0.0,
-            total_spent REAL DEFAULT 0.0,
-            orders_count INTEGER DEFAULT 0,
-            created_at TEXT,
-            language TEXT DEFAULT 'pt-BR'
-        )
-    """)
-    try:
-        cur.execute("ALTER TABLE users ADD COLUMN language TEXT DEFAULT 'pt-BR'")
-    except Exception:
-        pass
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS settings (
-            key TEXT PRIMARY KEY,
-            value TEXT
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS custom_prices (
-            service TEXT PRIMARY KEY,
-            price REAL
-        )
-    """)
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS orders (
-            order_id TEXT PRIMARY KEY,
-            user_id INTEGER,
-            service TEXT,
-            phone TEXT,
-            price REAL,
-            status TEXT,
-            created_at TEXT,
-            country TEXT DEFAULT '',
-            service_code TEXT DEFAULT '',
-            sms_code TEXT DEFAULT '',
-            sms_text TEXT DEFAULT '',
-            updated_at TEXT DEFAULT '',
-            chat_id INTEGER DEFAULT 0,
-            message_id INTEGER DEFAULT 0
-        )
-    """)
-    for alter_sql in (
-        "ALTER TABLE orders ADD COLUMN country TEXT DEFAULT ''",
-        "ALTER TABLE orders ADD COLUMN service_code TEXT DEFAULT ''",
-        "ALTER TABLE orders ADD COLUMN sms_code TEXT DEFAULT ''",
-        "ALTER TABLE orders ADD COLUMN sms_text TEXT DEFAULT ''",
-        "ALTER TABLE orders ADD COLUMN updated_at TEXT DEFAULT ''",
-        "ALTER TABLE orders ADD COLUMN chat_id INTEGER DEFAULT 0",
-        "ALTER TABLE orders ADD COLUMN message_id INTEGER DEFAULT 0",
-    ):
+    if not IS_POSTGRES:
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS users (
+                user_id INTEGER PRIMARY KEY,
+                username TEXT,
+                balance REAL DEFAULT 0.0,
+                total_spent REAL DEFAULT 0.0,
+                orders_count INTEGER DEFAULT 0,
+                created_at TEXT,
+                language TEXT DEFAULT 'pt-BR'
+            )
+        """)
         try:
-            cur.execute(alter_sql)
+            cur.execute("ALTER TABLE users ADD COLUMN language TEXT DEFAULT 'pt-BR'")
         except Exception:
             pass
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS pending_payments (
-            token TEXT PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            kind TEXT NOT NULL,
-            gateway TEXT NOT NULL,
-            payment_id TEXT NOT NULL,
-            service_type TEXT DEFAULT '',
-            item_id TEXT DEFAULT '',
-            amount REAL NOT NULL,
-            status TEXT DEFAULT 'PENDING',
-            chat_id INTEGER DEFAULT 0,
-            message_id INTEGER DEFAULT 0,
-            created_at TEXT NOT NULL
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS settings (
+                key TEXT PRIMARY KEY,
+                value TEXT
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS custom_prices (
+                service TEXT PRIMARY KEY,
+                price REAL
+            )
+        """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS orders (
+                order_id TEXT PRIMARY KEY,
+                user_id INTEGER,
+                service TEXT,
+                phone TEXT,
+                price REAL,
+                status TEXT,
+                created_at TEXT,
+                country TEXT DEFAULT '',
+                service_code TEXT DEFAULT '',
+                sms_code TEXT DEFAULT '',
+                sms_text TEXT DEFAULT '',
+                updated_at TEXT DEFAULT '',
+                chat_id INTEGER DEFAULT 0,
+                message_id INTEGER DEFAULT 0
+            )
+        """)
+        for alter_sql in (
+            "ALTER TABLE orders ADD COLUMN country TEXT DEFAULT ''",
+            "ALTER TABLE orders ADD COLUMN service_code TEXT DEFAULT ''",
+            "ALTER TABLE orders ADD COLUMN sms_code TEXT DEFAULT ''",
+            "ALTER TABLE orders ADD COLUMN sms_text TEXT DEFAULT ''",
+            "ALTER TABLE orders ADD COLUMN updated_at TEXT DEFAULT ''",
+            "ALTER TABLE orders ADD COLUMN chat_id INTEGER DEFAULT 0",
+            "ALTER TABLE orders ADD COLUMN message_id INTEGER DEFAULT 0",
+        ):
+            try:
+                cur.execute(alter_sql)
+            except Exception:
+                pass
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS pending_payments (
+                token TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                gateway TEXT NOT NULL,
+                payment_id TEXT NOT NULL,
+                service_type TEXT DEFAULT '',
+                item_id TEXT DEFAULT '',
+                amount REAL NOT NULL,
+                status TEXT DEFAULT 'PENDING',
+                chat_id INTEGER DEFAULT 0,
+                message_id INTEGER DEFAULT 0,
+                created_at TEXT NOT NULL
+            )
+        """)
+        cur.execute(
+            "CREATE INDEX IF NOT EXISTS idx_pending_gw_pid ON pending_payments (gateway, payment_id)"
         )
-    """)
-    cur.execute(
-        "CREATE INDEX IF NOT EXISTS idx_pending_gw_pid ON pending_payments (gateway, payment_id)"
-    )
-    cur.execute("""
-        CREATE TABLE IF NOT EXISTS processed_payments (
-            payment_key TEXT PRIMARY KEY,
-            user_id INTEGER NOT NULL,
-            kind TEXT NOT NULL,
-            amount REAL NOT NULL,
-            order_id TEXT DEFAULT '',
-            created_at TEXT NOT NULL
-        )
-    """)
+        cur.execute("""
+            CREATE TABLE IF NOT EXISTS processed_payments (
+                payment_key TEXT PRIMARY KEY,
+                user_id INTEGER NOT NULL,
+                kind TEXT NOT NULL,
+                amount REAL NOT NULL,
+                order_id TEXT DEFAULT '',
+                created_at TEXT NOT NULL
+            )
+        """)
     defaults = {
         'pricing_mode': os.getenv('PRICING_MODE', 'auto'),
         'global_margin_pct': os.getenv('GLOBAL_MARGIN_PCT', '140'),
@@ -462,14 +460,20 @@ def init_db():
         'alert_sales': '1'
     }
     for k, v in defaults.items():
-        cur.execute("INSERT OR IGNORE INTO settings (key, value) VALUES (?, ?)", (k, v))
+        cur.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO NOTHING",
+            (k, v),
+        )
 
     # Se variáveis de ambiente estiverem preenchidas, aplica seed inicial caso valor no banco esteja vazio
     seed_json = os.getenv("SETTINGS_SEED_JSON", "").strip()
     if seed_json:
         try:
             for sk, sv in json.loads(seed_json).items():
-                cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (str(sk), str(sv)))
+                cur.execute(
+                    "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+                    (str(sk), str(sv)),
+                )
         except Exception as _se:
             logging.warning(f"Aviso ao aplicar SETTINGS_SEED_JSON: {_se}")
 
@@ -478,7 +482,8 @@ def init_db():
         try:
             for u_row in json.loads(users_seed_json):
                 cur.execute(
-                    "INSERT OR IGNORE INTO users (user_id, username, balance, total_spent, orders_count, created_at, language) VALUES (?, ?, ?, ?, ?, ?, ?)",
+                    "INSERT INTO users (user_id, username, balance, total_spent, orders_count, created_at, language) "
+                    "VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT (user_id) DO NOTHING",
                     (
                         int(u_row["user_id"]),
                         str(u_row.get("username", "")),
@@ -506,42 +511,97 @@ def init_db():
         'other': 3.00
     }
     for svc, pr in default_prices.items():
-        cur.execute("INSERT OR IGNORE INTO custom_prices (service, price) VALUES (?, ?)", (svc, pr))
+        cur.execute(
+            "INSERT INTO custom_prices (service, price) VALUES (?, ?) ON CONFLICT (service) DO NOTHING",
+            (svc, pr),
+        )
 
+    cur.execute("SELECT key, value FROM settings")
+    _settings_rows = dict(cur.fetchall())
+    cur.execute("SELECT service, price FROM custom_prices")
+    _prices_rows = {k: float(v) for k, v in cur.fetchall()}
     conn.commit()
     conn.close()
+    return _settings_rows, _prices_rows
 
-init_db()
+_CACHE_LOCK = threading.Lock()
+_CACHE_TTL = 15.0
+_SETTINGS_CACHE: Dict[str, str] = {}
+_SETTINGS_TS: float = 0.0
+_PRICES_CACHE: Dict[str, float] = {}
+_PRICES_TS: float = 0.0
+
+_init_s, _init_p = init_db()
+_SETTINGS_CACHE.update(_init_s)
+_SETTINGS_TS = time.monotonic()
+_PRICES_CACHE.update(_init_p)
+_PRICES_TS = time.monotonic()
+
+def _refresh_settings_cache() -> Dict[str, str]:
+    global _SETTINGS_CACHE, _SETTINGS_TS
+    conn = _db_connect()
+    cur = conn.cursor()
+    cur.execute("SELECT key, value FROM settings")
+    rows = dict(cur.fetchall())
+    conn.rollback()
+    conn.close()
+    _SETTINGS_CACHE = rows
+    _SETTINGS_TS = time.monotonic()
+    return rows
 
 def get_setting(key: str, default: str = "") -> str:
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("SELECT value FROM settings WHERE key = ?", (key,))
-    row = cur.fetchone()
-    conn.close()
-    return row[0] if row else default
+    now = time.monotonic()
+    if (now - _SETTINGS_TS) > _CACHE_TTL or not _SETTINGS_CACHE:
+        with _CACHE_LOCK:
+            if (time.monotonic() - _SETTINGS_TS) > _CACHE_TTL or not _SETTINGS_CACHE:
+                _refresh_settings_cache()
+    return _SETTINGS_CACHE.get(key, default)
 
 def set_setting(key: str, value: str):
-    conn = sqlite3.connect(DB_PATH)
+    global _SETTINGS_TS
+    val_str = str(value)
+    conn = _db_connect()
     cur = conn.cursor()
-    cur.execute("INSERT OR REPLACE INTO settings (key, value) VALUES (?, ?)", (key, str(value)))
+    cur.execute(
+        "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+        (key, val_str),
+    )
     conn.commit()
     conn.close()
+    with _CACHE_LOCK:
+        _SETTINGS_CACHE[key] = val_str
+        _SETTINGS_TS = time.monotonic()
 
-def get_all_prices():
-    conn = sqlite3.connect(DB_PATH)
-    cur = conn.cursor()
-    cur.execute("SELECT service, price FROM custom_prices")
-    res = dict(cur.fetchall())
-    conn.close()
-    return res
+def get_all_prices() -> Dict[str, float]:
+    global _PRICES_CACHE, _PRICES_TS
+    now = time.monotonic()
+    if (now - _PRICES_TS) > _CACHE_TTL:
+        with _CACHE_LOCK:
+            if (time.monotonic() - _PRICES_TS) > _CACHE_TTL:
+                conn = _db_connect()
+                cur = conn.cursor()
+                cur.execute("SELECT service, price FROM custom_prices")
+                rows = {k: float(v) for k, v in cur.fetchall()}
+                conn.rollback()
+                conn.close()
+                _PRICES_CACHE = rows
+                _PRICES_TS = time.monotonic()
+    return dict(_PRICES_CACHE)
 
 def set_item_price(service: str, price: float):
-    conn = sqlite3.connect(DB_PATH)
+    global _PRICES_TS
+    p_val = float(price)
+    conn = _db_connect()
     cur = conn.cursor()
-    cur.execute("INSERT OR REPLACE INTO custom_prices (service, price) VALUES (?, ?)", (service, float(price)))
+    cur.execute(
+        "INSERT INTO custom_prices (service, price) VALUES (?, ?) ON CONFLICT (service) DO UPDATE SET price = EXCLUDED.price",
+        (service, p_val),
+    )
     conn.commit()
     conn.close()
+    with _CACHE_LOCK:
+        _PRICES_CACHE[service] = p_val
+        _PRICES_TS = time.monotonic()
 
 def get_usd_rate() -> float:
     """Retorna a taxa cambial do Dólar (USD -> BRL) configurada no sistema (padrão R$ 5.80)."""
@@ -667,29 +727,32 @@ def set_user_language(user_id: int, lang: str):
 
 def add_balance(user_id: int, amount: float) -> float:
     get_user_or_create(user_id)
+    amt = round(float(amount), 2)
     conn = _db_connect()
     cur = conn.cursor()
     cur.execute("BEGIN IMMEDIATE")
-    cur.execute("UPDATE users SET balance = ROUND(balance + ?, 2) WHERE user_id = ?", (float(amount), user_id))
+    cur.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (amt, user_id))
     cur.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
     row = cur.fetchone()
     conn.commit()
     conn.close()
-    return float(row[0]) if row else float(amount)
+    return round(float(row[0]), 2) if row else amt
 
 def deduct_balance(user_id: int, amount: float, count_as_order: bool = True) -> None:
+    amt = round(float(amount), 2)
     conn = _db_connect()
     cur = conn.cursor()
     cur.execute("BEGIN IMMEDIATE")
     if count_as_order:
         cur.execute(
-            "UPDATE users SET balance = ROUND(MAX(0.0, balance - ?), 2), total_spent = ROUND(total_spent + ?, 2), orders_count = orders_count + 1 WHERE user_id = ?",
-            (float(amount), float(amount), user_id),
+            "UPDATE users SET balance = CASE WHEN balance - ? > 0.0 THEN balance - ? ELSE 0.0 END, "
+            "total_spent = total_spent + ?, orders_count = orders_count + 1 WHERE user_id = ?",
+            (amt, amt, amt, user_id),
         )
     else:
         cur.execute(
-            "UPDATE users SET balance = ROUND(MAX(0.0, balance - ?), 2) WHERE user_id = ?",
-            (float(amount), user_id),
+            "UPDATE users SET balance = CASE WHEN balance - ? > 0.0 THEN balance - ? ELSE 0.0 END WHERE user_id = ?",
+            (amt, amt, user_id),
         )
     conn.commit()
     conn.close()
@@ -697,20 +760,21 @@ def deduct_balance(user_id: int, amount: float, count_as_order: bool = True) -> 
 def deduct_balance_atomic(user_id: int, amount: float) -> tuple[bool, float]:
     """Debita saldo atomicamente somente se balance >= amount. Retorna (ok, saldo_atual)."""
     get_user_or_create(user_id)
+    amt = round(float(amount), 2)
     conn = _db_connect()
     cur = conn.cursor()
     try:
         cur.execute("BEGIN IMMEDIATE")
         cur.execute(
-            "UPDATE users SET balance = ROUND(balance - ?, 2), total_spent = ROUND(total_spent + ?, 2), orders_count = orders_count + 1 "
+            "UPDATE users SET balance = balance - ?, total_spent = total_spent + ?, orders_count = orders_count + 1 "
             "WHERE user_id = ? AND balance + 1e-6 >= ?",
-            (float(amount), float(amount), user_id, float(amount)),
+            (amt, amt, user_id, amt),
         )
         ok = cur.rowcount == 1
         cur.execute("SELECT balance FROM users WHERE user_id = ?", (user_id,))
         row = cur.fetchone()
         conn.commit()
-        return ok, float(row[0]) if row else 0.0
+        return ok, (round(float(row[0]), 2) if row else 0.0)
     finally:
         conn.close()
 
@@ -729,7 +793,7 @@ def save_pending_payment(
     cur.execute(
         "INSERT INTO pending_payments (token, user_id, kind, gateway, payment_id, service_type, item_id, amount, status, created_at) "
         "VALUES (?, ?, ?, ?, ?, ?, ?, ?, 'PENDING', ?)",
-        (token, int(user_id), kind, gateway, str(payment_id), service_type, item_id, float(amount), datetime.now().isoformat()),
+        (token, int(user_id), kind, gateway, str(payment_id), service_type, item_id, round(float(amount), 2), datetime.now().isoformat()),
     )
     conn.commit()
     conn.close()
@@ -776,7 +840,7 @@ def get_pending_payment_by_gateway_id(gateway: str, payment_id: str) -> Optional
     cur = conn.cursor()
     row = cur.execute(
         "SELECT token, user_id, kind, gateway, payment_id, service_type, item_id, amount, status, chat_id, message_id, created_at "
-        "FROM pending_payments WHERE gateway = ? AND payment_id = ? ORDER BY rowid DESC LIMIT 1",
+        "FROM pending_payments WHERE gateway = ? AND payment_id = ? ORDER BY created_at DESC LIMIT 1",
         (gateway, str(payment_id)),
     ).fetchone()
     conn.close()
@@ -813,9 +877,13 @@ def claim_payment_atomic(
     try:
         cur.execute("BEGIN IMMEDIATE")
         cur.execute(
-            "INSERT INTO processed_payments (payment_key, user_id, kind, amount, order_id, created_at) VALUES (?, ?, ?, ?, ?, ?)",
-            (payment_key, int(user_id), kind, float(amount), str(order_id), datetime.now().isoformat()),
+            "INSERT INTO processed_payments (payment_key, user_id, kind, amount, order_id, created_at) "
+            "VALUES (?, ?, ?, ?, ?, ?) ON CONFLICT (payment_key) DO NOTHING",
+            (payment_key, int(user_id), kind, round(float(amount), 2), str(order_id), datetime.now().isoformat()),
         )
+        if cur.rowcount != 1:
+            conn.rollback()
+            return False
         if token:
             cur.execute("UPDATE pending_payments SET status = 'PAID' WHERE token = ?", (token,))
         else:
@@ -825,9 +893,6 @@ def claim_payment_atomic(
             )
         conn.commit()
         return True
-    except sqlite3.IntegrityError:
-        conn.rollback()
-        return False
     finally:
         conn.close()
 
@@ -846,9 +911,12 @@ def save_order_record(
     conn = _db_connect()
     cur = conn.cursor()
     cur.execute(
-        "INSERT OR REPLACE INTO orders (order_id, user_id, service, phone, price, status, created_at, country, service_code, updated_at, chat_id, message_id) "
-        "VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?)",
-        (str(order_id), int(user_id), service_label, phone, float(price), now_iso, country, service_code, now_iso, int(chat_id), int(message_id)),
+        "INSERT INTO orders (order_id, user_id, service, phone, price, status, created_at, country, service_code, updated_at, chat_id, message_id) "
+        "VALUES (?, ?, ?, ?, ?, 'PENDING', ?, ?, ?, ?, ?, ?) "
+        "ON CONFLICT (order_id) DO UPDATE SET user_id = EXCLUDED.user_id, service = EXCLUDED.service, phone = EXCLUDED.phone, "
+        "price = EXCLUDED.price, status = EXCLUDED.status, country = EXCLUDED.country, service_code = EXCLUDED.service_code, "
+        "updated_at = EXCLUDED.updated_at, chat_id = EXCLUDED.chat_id, message_id = EXCLUDED.message_id",
+        (str(order_id), int(user_id), service_label, phone, round(float(price), 2), now_iso, country, service_code, now_iso, int(chat_id), int(message_id)),
     )
     conn.commit()
     conn.close()
@@ -907,7 +975,7 @@ def claim_order_refund_atomic(order_id: str, user_id: int) -> Optional[tuple[flo
         if not row:
             conn.rollback()
             return None
-        refund = float(row[0])
+        refund = round(float(row[0]), 2)
         cur.execute(
             "UPDATE orders SET status = 'CANCELLED', updated_at = ? WHERE order_id = ? AND user_id = ? AND status = 'PENDING'",
             (datetime.now().isoformat(), str(order_id), int(user_id)),
@@ -915,11 +983,11 @@ def claim_order_refund_atomic(order_id: str, user_id: int) -> Optional[tuple[flo
         if cur.rowcount != 1:
             conn.rollback()
             return None
-        cur.execute("UPDATE users SET balance = ROUND(balance + ?, 2) WHERE user_id = ?", (refund, int(user_id)))
+        cur.execute("UPDATE users SET balance = balance + ? WHERE user_id = ?", (refund, int(user_id)))
         cur.execute("SELECT balance FROM users WHERE user_id = ?", (int(user_id),))
         bal_row = cur.fetchone()
         conn.commit()
-        return refund, (float(bal_row[0]) if bal_row else refund)
+        return refund, (round(float(bal_row[0]), 2) if bal_row else refund)
     finally:
         conn.close()
 
@@ -951,7 +1019,7 @@ def get_recent_pending_orders(max_age_seconds: int = 960) -> List[Dict[str, Any]
     return out
 
 def get_stats():
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect()
     cur = conn.cursor()
     cur.execute("SELECT COUNT(*), SUM(balance) FROM users")
     total_users, total_balance = cur.fetchone()
@@ -2457,18 +2525,20 @@ async def _handle_order_payment(query: CallbackQuery, gateway: str, service_type
             await query.answer()
         except Exception as e:
             # Devolve saldo reservado caso a 5sim falhe
+            p_amt = round(float(price), 2)
             conn = _db_connect()
             cur = conn.cursor()
             cur.execute("BEGIN IMMEDIATE")
             cur.execute(
-                "UPDATE users SET balance = ROUND(balance + ?, 2), total_spent = ROUND(MAX(0.0, total_spent - ?), 2), "
-                "orders_count = MAX(0, orders_count - 1) WHERE user_id = ?",
-                (float(price), float(price), query.from_user.id),
+                "UPDATE users SET balance = balance + ?, "
+                "total_spent = CASE WHEN total_spent - ? > 0.0 THEN total_spent - ? ELSE 0.0 END, "
+                "orders_count = CASE WHEN orders_count > 0 THEN orders_count - 1 ELSE 0 END WHERE user_id = ?",
+                (p_amt, p_amt, p_amt, query.from_user.id),
             )
             row_b = cur.execute("SELECT balance FROM users WHERE user_id = ?", (query.from_user.id,)).fetchone()
             conn.commit()
             conn.close()
-            restored = float(row_b[0]) if row_b else current_bal
+            restored = round(float(row_b[0]), 2) if row_b else current_bal
 
             reason = _format_supplier_error(e, item_title)
             await _safe_replace_or_answer(
@@ -3403,7 +3473,7 @@ async def process_adm_sub_balance(message: types.Message, state: FSMContext):
 async def cb_adm_list_users(query: CallbackQuery):
     if query.from_user.id != ADMIN_ID:
         return
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect()
     cur = conn.cursor()
     cur.execute("SELECT COUNT(*) FROM users")
     total = cur.fetchone()[0]
@@ -3436,7 +3506,7 @@ async def cb_adm_list_buyers(query: CallbackQuery):
         f"👤 <b>Compradores Únicos:</b> {st['unique_buyers']}\n"
         f"👥 <b>Base Total de Clientes:</b> {st['users']} usuários\n"
         f"🏦 <b>Saldo em Custódia:</b> R$ {st['balance']:.2f}\n\n"
-        "<i>(Dados integrados em tempo real com o banco de dados local SQLite)</i>"
+        f"<i>(Dados integrados em tempo real com {db_label()})</i>"
     )
     kb = InlineKeyboardMarkup(inline_keyboard=[
         [InlineKeyboardButton(text="⬅️ Voltar ao Painel", callback_data="admin_panel")]
@@ -3664,7 +3734,7 @@ async def process_adm_broadcast(message: types.Message, state: FSMContext):
         await message.answer("❌ Transmissão cancelada.", reply_markup=admin_panel_kb())
         return
 
-    conn = sqlite3.connect(DB_PATH)
+    conn = _db_connect()
     cur = conn.cursor()
     cur.execute("SELECT user_id FROM users")
     user_rows = cur.fetchall()

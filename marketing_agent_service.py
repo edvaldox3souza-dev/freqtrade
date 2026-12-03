@@ -10,10 +10,10 @@ import json
 import html as html_lib
 import asyncio
 import logging
-import sqlite3
 from datetime import datetime, timezone, timedelta
 import httpx
 from openai import OpenAI
+from db_backend import DB_PATH, db_connect, db_exists
 
 # Configuração de Logs
 logging.basicConfig(
@@ -103,10 +103,10 @@ def _load_pricing_context() -> dict:
         "usd_rate": 5.80,
         "custom_prices": {},
     }
-    if not os.path.exists(DB_PATH):
+    if not db_exists():
         return ctx
     try:
-        conn = sqlite3.connect(DB_PATH)
+        conn = db_connect()
         cur = conn.cursor()
         rows = dict(cur.execute("SELECT key, value FROM settings").fetchall())
         ctx["mode"] = rows.get("pricing_mode", "margin_pct")
@@ -557,9 +557,9 @@ class MarketingAgent:
     async def send_broadcast(self, campaign_type: str = "urgencia") -> int:
         """Envia mensagem para todos os usuários cadastrados no idioma de cada um."""
         users_by_lang = {"pt-BR": [], "en-US": []}
-        if os.path.exists(DB_PATH):
+        if db_exists():
             try:
-                conn = sqlite3.connect(DB_PATH)
+                conn = db_connect()
                 c = conn.cursor()
                 rows = c.execute("SELECT user_id, COALESCE(language, 'pt-BR') FROM users").fetchall()
                 for uid, u_lang in rows:

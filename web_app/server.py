@@ -252,6 +252,7 @@ async def get_health():
         "status": "ok",
         "service": "brazil-sms-store",
         "mode": "webhook",
+        "database": bot_service.db_label(),
         "website_url": _public_base_url(),
         "bot_username": "BrazilSmSOfficialBot",
         "support_username": "BrazilSmSSuporteBot",
