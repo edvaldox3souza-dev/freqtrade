@@ -70,11 +70,16 @@ def get_supplier_profile() -> Dict[str, Any]:
             resp = client.get("https://5sim.net/v1/user/profile", headers=headers)
             if resp.status_code == 200:
                 data = resp.json()
-                bal_rub = float(data.get("balance", 0.0))
-                bal_brl = bal_rub * 0.061
+                bal_usd = float(data.get("balance", 0.0))
+                try:
+                    rate = get_usd_rate()
+                except Exception:
+                    rate = 5.80
+                bal_brl = bal_usd * rate
                 return {
                     "success": True,
-                    "balance_rub": bal_rub,
+                    "balance_usd": bal_usd,
+                    "balance_rub": bal_usd,
                     "balance_brl": bal_brl,
                     "email": data.get("email", ""),
                     "rating": data.get("rating", 0),
@@ -85,7 +90,7 @@ def get_supplier_profile() -> Dict[str, Any]:
                 logging.warning(f"5sim get_profile HTTP {resp.status_code}: {resp.text}")
     except Exception as e:
         logging.warning(f"Erro ao buscar saldo fornecedor 5sim: {e}")
-    return {"success": False, "balance_rub": 0.0, "balance_brl": 0.0, "email": "", "rating": 0}
+    return {"success": False, "balance_usd": 0.0, "balance_rub": 0.0, "balance_brl": 0.0, "email": "", "rating": 0}
 
 logging.basicConfig(level=logging.INFO, format="%(asctime)s - %(levelname)s - %(message)s")
 
@@ -2229,6 +2234,10 @@ async def _refund_expired_order_and_notify(order_id: str, user_id: int, chat_id:
     except Exception as exc:
         logging.error(f"Erro ao notificar estorno automático da ordem {order_id}: {exc}")
 
+def _has_delivered_sms(info: Any) -> bool:
+    """Na 5sim, status RECEIVED indica número alocado aguardando SMS; só há SMS entregue quando code/text existem."""
+    return bool((getattr(info, "sms_code", None) or "").strip() or (getattr(info, "sms_text", None) or "").strip())
+
 async def _poll_order_sms_loop(order_id: str, user_id: int, chat_id: int, svc_label: str) -> None:
     """Monitora o pedido na 5sim em background e entrega o SMS ou estorna em timeout (15 min)."""
     started = time.time()
@@ -2248,7 +2257,7 @@ async def _poll_order_sms_loop(order_id: str, user_id: int, chat_id: int, svc_la
                 logging.debug(f"Polling 5sim ordem {order_id}: {exc}")
                 continue
 
-            if info.sms_code or info.sms_text or info.status == OrderStatus.RECEIVED:
+            if _has_delivered_sms(info):
                 await _deliver_sms_to_user(
                     order_id=order_id,
                     svc_label=svc_label,
@@ -2273,7 +2282,7 @@ async def _poll_order_sms_loop(order_id: str, user_id: int, chat_id: int, svc_la
             return
         try:
             info = await asyncio.to_thread(_5sim_check_sync, order_id)
-            if info.sms_code or info.sms_text or info.status == OrderStatus.RECEIVED:
+            if _has_delivered_sms(info):
                 await _deliver_sms_to_user(
                     order_id=order_id,
                     svc_label=svc_label,
@@ -2733,7 +2742,7 @@ async def _handle_check_order(query: CallbackQuery, order_id: str, svc_fallback:
     try:
         info = await asyncio.to_thread(_5sim_check_sync, order_id)
         svc_label = rec["service"] if rec else (svc_fallback or info.service or "SMS")
-        if info.sms_code or info.sms_text or info.status == OrderStatus.RECEIVED:
+        if _has_delivered_sms(info):
             await _deliver_sms_to_user(
                 order_id=order_id,
                 svc_label=svc_label,
@@ -2790,7 +2799,7 @@ async def _handle_cancel_order(query: CallbackQuery, order_id: str) -> None:
     # Antes de cancelar, confirma na 5sim se o SMS já chegou!
     try:
         info = await asyncio.to_thread(_5sim_check_sync, order_id)
-        if info.sms_code or info.sms_text or info.status == OrderStatus.RECEIVED:
+        if _has_delivered_sms(info):
             await _deliver_sms_to_user(
                 order_id=order_id,
                 svc_label=rec["service"],
@@ -3116,13 +3125,13 @@ def build_admin_panel_text() -> str:
     # Consultar saldo e perfil real do fornecedor 5sim
     sup = get_supplier_profile()
     if sup.get("success"):
-        bal_rub = sup["balance_rub"]
+        bal_usd = sup.get("balance_usd", sup["balance_rub"])
         bal_brl = sup["balance_brl"]
-        supplier_status = f"{bal_rub:.2f} RUB (~R$ {bal_brl:.2f})"
+        supplier_status = f"$ {bal_usd:.2f} USD (~R$ {bal_brl:.2f})"
         email_status = f"{sup.get('email')} (ID: {sup.get('id')})"
         rating_status = f"{sup.get('rating')} pts"
     else:
-        supplier_status = "0.00 RUB ⚠️ (Erro de Conexão)"
+        supplier_status = "$ 0.00 USD ⚠️ (Erro de Conexão)"
         email_status = "N/A"
         rating_status = "N/A"
 
@@ -3163,7 +3172,7 @@ async def cb_adm_refresh_supplier_balance(query: CallbackQuery):
         return
     sup = get_supplier_profile()
     if sup.get("success"):
-        msg = f"💰 Saldo Fornecedor: {sup['balance_rub']:.2f} RUB (~R$ {sup['balance_brl']:.2f})\nConta: {sup.get('email')}"
+        msg = f"💰 Saldo Fornecedor: $ {sup.get('balance_usd', sup['balance_rub']):.2f} USD (~R$ {sup['balance_brl']:.2f})\nConta: {sup.get('email')}"
     else:
         msg = "❌ Erro ao consultar fornecedor."
     await query.answer(msg, show_alert=True)
@@ -3690,7 +3699,7 @@ async def cb_adm_sync_api(query: CallbackQuery):
     await query.answer("🔄 Sincronizando catálogo ao vivo com a API 5sim...", show_alert=False)
     try:
         sup = await asyncio.to_thread(get_supplier_profile)
-        bal_text = f"{sup['balance_rub']:.2f} RUB (~R$ {sup['balance_brl']:.2f}) [Conta: {sup.get('email', 'N/A')}]" if sup.get("success") else "N/A"
+        bal_text = f"$ {sup.get('balance_usd', sup['balance_rub']):.2f} USD (~R$ {sup['balance_brl']:.2f}) [Conta: {sup.get('email', 'N/A')}]" if sup.get("success") else "N/A"
         stats = await sync_catalog_from_5sim_api()
 
         sync_report = (
