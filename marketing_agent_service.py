@@ -11,6 +11,7 @@ import html as html_lib
 import asyncio
 import logging
 from datetime import datetime, timezone, timedelta
+from typing import Any
 import httpx
 from openai import OpenAI
 from db_backend import DB_PATH, db_connect, db_exists
@@ -62,8 +63,40 @@ def get_brt_time() -> datetime:
     return datetime.now(timezone(timedelta(hours=-3)))
 
 
+def _db_get_json(setting_key: str) -> Any:
+    if not db_exists():
+        return None
+    try:
+        conn = db_connect()
+        cur = conn.cursor()
+        row = cur.execute("SELECT value FROM settings WHERE key = ?", (setting_key,)).fetchone()
+        conn.rollback()
+        conn.close()
+        if row and row[0]:
+            return json.loads(row[0])
+    except Exception as e:
+        logger.debug(f"Falha ao ler {setting_key} no banco: {e}")
+    return None
+
+
+def _db_set_json(setting_key: str, data: Any) -> None:
+    if not db_exists():
+        return
+    try:
+        conn = db_connect()
+        cur = conn.cursor()
+        cur.execute(
+            "INSERT INTO settings (key, value) VALUES (?, ?) ON CONFLICT (key) DO UPDATE SET value = EXCLUDED.value",
+            (setting_key, json.dumps(data, ensure_ascii=False)),
+        )
+        conn.commit()
+        conn.close()
+    except Exception as e:
+        logger.warning(f"Erro ao persistir {setting_key} no banco: {e}")
+
+
 def load_marketing_config() -> dict:
-    """Carrega ou inicializa a configuração do agente."""
+    """Carrega ou inicializa a configuração do agente (priorizando banco Supabase/SQLite)."""
     default_cfg = {
         "auto_enabled": True,
         "channel_lang": "bilingual",
@@ -74,20 +107,29 @@ def load_marketing_config() -> dict:
         "total_posts": 0,
         "active_model": GROQ_MODELS[0],
     }
+    db_loaded = _db_get_json("marketing_agent_config_json")
+    if isinstance(db_loaded, dict):
+        for k, v in default_cfg.items():
+            db_loaded.setdefault(k, v)
+        return db_loaded
+
     if os.path.exists(CONFIG_PATH):
         try:
             with open(CONFIG_PATH, "r", encoding="utf-8") as f:
                 loaded = json.load(f)
             for k, v in default_cfg.items():
                 loaded.setdefault(k, v)
+            _db_set_json("marketing_agent_config_json", loaded)
             return loaded
-        except Exception:
-            pass
+        except Exception as exc:
+            logger.debug(f"Falha ao ler CONFIG_PATH local: {exc}")
+
     save_marketing_config(default_cfg)
     return default_cfg
 
 
 def save_marketing_config(cfg: dict) -> None:
+    _db_set_json("marketing_agent_config_json", cfg)
     try:
         with open(CONFIG_PATH, "w", encoding="utf-8") as f:
             json.dump(cfg, f, indent=2, ensure_ascii=False)
@@ -581,14 +623,14 @@ class MarketingAgent:
 
         kb_pt = {
             "inline_keyboard": [
-                [{"text": "🛍️ Comprar Números Agora", "callback_data": "menu_numbers"}],
-                [{"text": "💳 Recarregar Saldo", "callback_data": "add_balance"}],
+                [{"text": "🛍️ Comprar Números Agora", "callback_data": "shop"}],
+                [{"text": "💳 Recarregar Saldo", "callback_data": "balance"}],
             ]
         }
         kb_en = {
             "inline_keyboard": [
-                [{"text": "🛍️ Buy Numbers Now", "callback_data": "menu_numbers"}],
-                [{"text": "💳 Add Balance", "callback_data": "add_balance"}],
+                [{"text": "🛍️ Buy Numbers Now", "callback_data": "shop"}],
+                [{"text": "💳 Add Balance", "callback_data": "balance"}],
             ]
         }
 
@@ -634,13 +676,15 @@ class MarketingAgent:
         cfg["total_posts"] = cfg.get("total_posts", 0) + 1
         save_marketing_config(cfg)
 
-        history = []
-        if os.path.exists(HISTORY_PATH):
-            try:
-                with open(HISTORY_PATH, "r", encoding="utf-8") as f:
-                    history = json.load(f)
-            except Exception:
-                pass
+        history = _db_get_json("marketing_agent_history_json")
+        if not isinstance(history, list):
+            history = []
+            if os.path.exists(HISTORY_PATH):
+                try:
+                    with open(HISTORY_PATH, "r", encoding="utf-8") as f:
+                        history = json.load(f)
+                except Exception:
+                    pass
 
         history.append({
             "timestamp": now.isoformat(),
@@ -648,10 +692,12 @@ class MarketingAgent:
             "count": count,
             "preview": text[:150] + "..." if len(text) > 150 else text,
         })
+        trimmed = history[-50:]
+        _db_set_json("marketing_agent_history_json", trimmed)
 
         try:
             with open(HISTORY_PATH, "w", encoding="utf-8") as f:
-                json.dump(history[-50:], f, indent=2, ensure_ascii=False)
+                json.dump(trimmed, f, indent=2, ensure_ascii=False)
         except Exception as e:
             logger.error(f"Erro ao salvar histórico de marketing: {e}")
 

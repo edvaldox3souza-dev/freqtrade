@@ -1532,6 +1532,16 @@ async def cmd_start(message: types.Message):
     )
     await message.answer(pinned_hint, parse_mode="HTML", reply_markup=persistent_menu_kb(message.from_user.id))
 
+    if is_new:
+        user_label = anonymize_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
+        new_user_feed = (
+            "👋 <b>NOVO CLIENTE NA LOJA!</b>\n\n"
+            f"👤 <b>Usuário:</b> {user_label}\n"
+            "🎉 Seja muito bem-vindo à <b>Brazil SmS Store</b>!\n\n"
+            f"<i>Ativações de números virtuais com entrega imediata para WhatsApp ({len(WHATSAPP_COUNTRIES)} países) e +1.300 serviços!</i>"
+        )
+        asyncio.create_task(post_to_feed(new_user_feed, alert_type="new_user"))
+
     # 2. Se houver deep link de item específico vindo do Website, abrir o item direto
     if start_arg.startswith("wa_") or start_arg.startswith("svc_"):
         svc_type = "whatsapp" if start_arg.startswith("wa_") else "service"
@@ -1555,16 +1565,6 @@ async def cmd_start(message: types.Message):
 
     # 3. Enviar o painel visual interativo com os botões da loja
     await message.answer(welcome_text, parse_mode="HTML", reply_markup=main_menu_kb(message.from_user.id))
-
-    if is_new:
-        user_label = anonymize_user(message.from_user.id, message.from_user.username, message.from_user.full_name)
-        new_user_feed = (
-            "👋 <b>NOVO CLIENTE NA LOJA!</b>\n\n"
-            f"👤 <b>Usuário:</b> {user_label}\n"
-            "🎉 Seja muito bem-vindo à <b>Brazil SmS Store</b>!\n\n"
-            f"<i>Ativações de números virtuais com entrega imediata para WhatsApp ({len(WHATSAPP_COUNTRIES)} países) e +1.300 serviços!</i>"
-        )
-        asyncio.create_task(post_to_feed(new_user_feed, alert_type="new_user"))
 
 @dp.callback_query(F.data == "back_to_menu")
 async def cb_back_to_menu(query: CallbackQuery, state: FSMContext):
