@@ -2686,6 +2686,15 @@ async def cb_process_order_payment(query: CallbackQuery):
 
 # --- VERIFICAÇÃO UNIFICADA DE PAGAMENTO (TOKEN CURTO & COMPATIBILIDADE) ---
 
+async def _reply_payment_check(query: CallbackQuery, pp: Dict[str, Any]) -> None:
+    res = await fulfill_pending_payment(pp, query=query)
+    if res == "PENDING":
+        await query.answer("⏳ Pagamento ainda não confirmado. Aguarde alguns instantes e tente novamente.", show_alert=True)
+    elif res == "ALREADY_PROCESSED":
+        await query.answer("✅ Este pagamento já foi processado anteriormente!", show_alert=True)
+    else:
+        await query.answer()
+
 @dp.callback_query(F.data.startswith("cp:"))
 async def cb_check_pending_payment(query: CallbackQuery):
     token = query.data.split(":", 1)[1]
@@ -2696,12 +2705,7 @@ async def cb_check_pending_payment(query: CallbackQuery):
     if pp["user_id"] != query.from_user.id:
         await query.answer("⚠️ Esta cobrança pertence a outro usuário.", show_alert=True)
         return
-    await query.answer("🔍 Verificando liquidação do pagamento...", show_alert=False)
-    res = await fulfill_pending_payment(pp, query=query)
-    if res == "PENDING":
-        await query.answer("⏳ Pagamento ainda não confirmado. Aguarde alguns segundos e tente novamente.", show_alert=True)
-    elif res == "ALREADY_PROCESSED":
-        await query.answer("✅ Este pagamento já foi processado anteriormente!", show_alert=True)
+    await _reply_payment_check(query, pp)
 
 @dp.callback_query(F.data.startswith("chk_direct:"))
 async def cb_chk_direct_payment(query: CallbackQuery):
@@ -2717,12 +2721,7 @@ async def cb_chk_direct_payment(query: CallbackQuery):
         "amount": float(parts[5]),
         "chat_id": query.message.chat.id,
     }
-    await query.answer("🔍 Verificando liquidação do pagamento...", show_alert=False)
-    res = await fulfill_pending_payment(pp, query=query)
-    if res == "PENDING":
-        await query.answer("⏳ Pagamento ainda não confirmado. Aguarde alguns instantes e tente novamente.", show_alert=True)
-    elif res == "ALREADY_PROCESSED":
-        await query.answer("✅ Este pagamento já foi processado anteriormente!", show_alert=True)
+    await _reply_payment_check(query, pp)
 
 # --- CHECAR SMS & CANCELAR/ESTORNAR COM TRAVA ATÔMICA ---
 
@@ -2738,7 +2737,6 @@ async def _handle_check_order(query: CallbackQuery, order_id: str, svc_fallback:
         await query.answer("❌ Este pedido já foi cancelado e estornado.", show_alert=True)
         return
 
-    await query.answer("🔍 Consultando SMS na operadora...", show_alert=False)
     try:
         info = await asyncio.to_thread(_5sim_check_sync, order_id)
         svc_label = rec["service"] if rec else (svc_fallback or info.service or "SMS")
@@ -2751,6 +2749,7 @@ async def _handle_check_order(query: CallbackQuery, order_id: str, svc_fallback:
                 edit_message=query.message,
                 chat_id=query.message.chat.id,
             )
+            await query.answer()
             return
 
         if info.status in (OrderStatus.CANCELED, OrderStatus.TIMEOUT, OrderStatus.BANNED):
@@ -2767,6 +2766,7 @@ async def _handle_check_order(query: CallbackQuery, order_id: str, svc_fallback:
                         [InlineKeyboardButton(text="« Menu Principal", callback_data="back_to_menu")],
                     ]),
                 )
+                await query.answer()
             else:
                 await query.answer("⏳ Pedido expirado/cancelado sem SMS.", show_alert=True)
             return
@@ -3060,7 +3060,7 @@ async def cb_process_topup_api(query: CallbackQuery):
 @dp.callback_query(F.data.startswith("chk_pushin:"))
 async def cb_chk_pushin(query: CallbackQuery):
     parts = query.data.split(":")
-    pp = {
+    await _reply_payment_check(query, {
         "token": "",
         "user_id": query.from_user.id,
         "kind": "topup",
@@ -3068,18 +3068,12 @@ async def cb_chk_pushin(query: CallbackQuery):
         "payment_id": parts[1],
         "amount": float(parts[2]),
         "chat_id": query.message.chat.id,
-    }
-    await query.answer("🔍 Verificando liquidação na PushinPay...", show_alert=False)
-    res = await fulfill_pending_payment(pp, query=query)
-    if res == "PENDING":
-        await query.answer("⏳ Pagamento ainda não detectado na PushinPay. Tente em alguns segundos.", show_alert=True)
-    elif res == "ALREADY_PROCESSED":
-        await query.answer("✅ Esta recarga já foi creditada anteriormente!", show_alert=True)
+    })
 
 @dp.callback_query(F.data.startswith("chk_oasyfy:"))
 async def cb_chk_oasyfy(query: CallbackQuery):
     parts = query.data.split(":")
-    pp = {
+    await _reply_payment_check(query, {
         "token": "",
         "user_id": query.from_user.id,
         "kind": "topup",
@@ -3087,18 +3081,12 @@ async def cb_chk_oasyfy(query: CallbackQuery):
         "payment_id": parts[1],
         "amount": float(parts[2]),
         "chat_id": query.message.chat.id,
-    }
-    await query.answer("🔍 Verificando liquidação na Oasyfy...", show_alert=False)
-    res = await fulfill_pending_payment(pp, query=query)
-    if res == "PENDING":
-        await query.answer("⏳ Pagamento ainda não detectado na Oasyfy. Tente em alguns segundos.", show_alert=True)
-    elif res == "ALREADY_PROCESSED":
-        await query.answer("✅ Esta recarga já foi creditada anteriormente!", show_alert=True)
+    })
 
 @dp.callback_query(F.data.startswith("chk_binance:"))
 async def cb_chk_binance(query: CallbackQuery):
     parts = query.data.split(":")
-    pp = {
+    await _reply_payment_check(query, {
         "token": "",
         "user_id": query.from_user.id,
         "kind": "topup",
@@ -3106,13 +3094,7 @@ async def cb_chk_binance(query: CallbackQuery):
         "payment_id": parts[1],
         "amount": float(parts[2]),
         "chat_id": query.message.chat.id,
-    }
-    await query.answer("🔍 Verificando liquidação na Binance Pay...", show_alert=False)
-    res = await fulfill_pending_payment(pp, query=query)
-    if res == "PENDING":
-        await query.answer("⏳ Ordem ainda pendente na Binance. Tente após a confirmação.", show_alert=True)
-    elif res == "ALREADY_PROCESSED":
-        await query.answer("✅ Esta recarga já foi creditada anteriormente!", show_alert=True)
+    })
 
 # --- PAINEL DO ADMIN AVANÇADO ---
 
