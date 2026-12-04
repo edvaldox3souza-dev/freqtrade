@@ -26,5 +26,9 @@ services:
         sync: false
       - key: AI_GUARDIAN_API_KEY
         sync: false
+      - key: AI_GUARDIAN_ENDPOINT
+        value: https://api.edenai.run/v3/chat/completions
+      - key: AI_GUARDIAN_MODEL
+        value: cloudflare/@cf/mistral/mistral-7b-instruct-v0.2-lora
       - key: FREQTRADE_STRATEGY
         sync: false

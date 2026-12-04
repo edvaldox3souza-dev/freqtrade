@@ -83,7 +83,7 @@ def record_shadow_signal(
     ai_approved: bool = True,
     ai_conviccao: float = 0.70,
     ai_motivo: str = "",
-    ai_model: str = "claude-opus-5.5",
+    ai_model: str = "cloudflare/@cf/mistral/mistral-7b-instruct-v0.2-lora",
     target_pct: float = 0.035,  # Alvo médio ponderado de +3.5%
     stop_pct: float = -0.050,   # Stop loss de -5.0%
 ) -> Optional[int]:
@@ -398,7 +398,7 @@ def format_shadow_stats_text() -> str:
         f"• *Taxa de Acerto Simulada:* `{st['win_rate']}%`",
         f"• *Lucro Simulado Acumulado:* `{st['cum_profit_pct']:+.2f}%`",
         "",
-        "🧠 *Eficácia do Guardião IA (Claude Opus 5.5):*",
+        "🧠 *Eficácia do Guardião IA (Eden AI v3):*",
         f"• *Total de Vetos da IA:* `{st['ai_vetoes_total']}`",
         f"• *Prejuízos Evitados pela IA:* `{st['ai_vetoes_saved_loss']}`",
         f"• *Precisão de Veto:* `{st['ai_veto_success_rate']}%`",

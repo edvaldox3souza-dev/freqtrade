@@ -1,6 +1,6 @@
 """
-AI Guardian — Camada de Veto e Convicção com Claude Fable 5.1 (Mirai API) para Freqtrade.
-Permite ligar/desligar, editar chaves, ajustar convicção e testar conexão 100% pelo Telegram.
+AI Guardian — Camada de Veto e Convicção via Eden AI v3 (Modelos Free) para Freqtrade.
+Permite ligar/desligar, editar chaves, alternar modelos, ajustar convicção e testar conexão pelo Telegram.
 """
 import atexit
 import json
@@ -20,17 +20,71 @@ logger = logging.getLogger("ai_guardian")
 
 STATE_DB_KEY = "ai_guardian_state"
 
+DEFAULT_EDENAI_ENDPOINT = "https://api.edenai.run/v3/chat/completions"
+DEFAULT_EDENAI_MODEL = "cloudflare/@cf/mistral/mistral-7b-instruct-v0.2-lora"
+
+# Modelos gratuitos validados no catálogo v3 da Eden AI (custo $0.0)
+EDENAI_FREE_MODELS: tuple[str, ...] = (
+    "cloudflare/@cf/mistral/mistral-7b-instruct-v0.2-lora",
+    "ovhcloud/Olala-v1.0-mini-7A1B",
+    "google/gemma-4-31b-it",
+    "cohere/north-mini-code-1.0",
+    "google/gemma-4-26b-a4b-it",
+)
+
+_LEGACY_MIRAI_MODELS = frozenset({"claude-fable-5.1", "claude-fable-5", "claude-opus-5.5"})
+
 # Localização do arquivo de estado em disco (persistência robusta no container e no host)
 STATE_PATHS = [
     pathlib.Path("/freqtrade/user_data/ai_guardian_state.json"),
     pathlib.Path("user_data/ai_guardian_state.json"),
 ]
 
+
+def normalize_endpoint(endpoint: str | None) -> str:
+    """Normaliza URL base da Eden AI v3 e migra endpoints legados da Mirai API."""
+    raw = str(endpoint or "").strip()
+    if not raw or "miraiapi.com" in raw.lower():
+        return DEFAULT_EDENAI_ENDPOINT
+    cleaned = raw.rstrip("/")
+    if cleaned.endswith("/v3"):
+        return f"{cleaned}/chat/completions"
+    return raw
+
+
+def normalize_model(model: str | None) -> str:
+    """Normaliza modelo ativo e migra modelos legados da Mirai API para Eden AI Free."""
+    raw = str(model or "").strip()
+    if not raw or raw in _LEGACY_MIRAI_MODELS:
+        return DEFAULT_EDENAI_MODEL
+    return raw
+
+
+def _request_timeout_for_model(model: str, is_exit: bool = False) -> tuple[float, float]:
+    """Define timeout de conexão/leitura compatível com a latência do modelo."""
+    if is_exit:
+        return (2.0, 4.5)
+    lowered = model.lower()
+    if "gemma-4" in lowered or "bonsai" in lowered:
+        return (3.0, 22.0)
+    return (3.0, 10.0)
+
+
+def _extract_http_error_detail(resp) -> str:
+    """Extrai detalhe resumido de erro HTTP sem expor credenciais."""
+    status = getattr(resp, "status_code", "?")
+    raw_text = getattr(resp, "text", "")
+    if isinstance(raw_text, str) and raw_text.strip():
+        snippet = " ".join(raw_text.strip().split())[:120]
+        return f"HTTP {status} ({snippet})"
+    return f"HTTP {status}"
+
+
 DEFAULT_STATE = {
     "enabled": True,
     "api_key": os.environ.get("AI_GUARDIAN_API_KEY", "").strip(),
-    "endpoint": "https://api.miraiapi.com/v1/chat/completions",
-    "model": os.environ.get("AI_GUARDIAN_MODEL", "claude-opus-5.5").strip() or "claude-opus-5.5",
+    "endpoint": normalize_endpoint(os.environ.get("AI_GUARDIAN_ENDPOINT", DEFAULT_EDENAI_ENDPOINT)),
+    "model": normalize_model(os.environ.get("AI_GUARDIAN_MODEL", DEFAULT_EDENAI_MODEL)),
     "min_conviccao": 0.65,
     "last_verdict": None,
     "total_queries": 0,
@@ -59,11 +113,16 @@ def get_state() -> dict:
         env_key = os.environ.get("AI_GUARDIAN_API_KEY", "").strip()
         if env_key:
             st["api_key"] = env_key
+        env_endpoint = os.environ.get("AI_GUARDIAN_ENDPOINT", "").strip()
+        if env_endpoint:
+            st["endpoint"] = normalize_endpoint(env_endpoint)
+        else:
+            st["endpoint"] = normalize_endpoint(st.get("endpoint", DEFAULT_EDENAI_ENDPOINT))
         env_model = os.environ.get("AI_GUARDIAN_MODEL", "").strip()
         if env_model:
-            st["model"] = env_model
-        elif st.get("model") in ("claude-fable-5.1", "claude-fable-5"):
-            st["model"] = "claude-opus-5.5"
+            st["model"] = normalize_model(env_model)
+        else:
+            st["model"] = normalize_model(st.get("model", DEFAULT_EDENAI_MODEL))
         return st
 
 
@@ -214,10 +273,10 @@ def _execute_ai_http_request(
     signal_tag: str,
     candle_bucket: int,
 ) -> dict:
-    """Executa a chamada HTTP única à Mirai API com timeout separado e parsing estrito."""
+    """Executa a chamada HTTP única à Eden AI v3 com timeout separado e parsing estrito."""
     api_key = s.get("api_key", "").strip()
-    endpoint = s.get("endpoint", "").strip()
-    model = s.get("model", "claude-fable-5.1")
+    endpoint = normalize_endpoint(s.get("endpoint", ""))
+    model = normalize_model(s.get("model", DEFAULT_EDENAI_MODEL))
     min_conv = float(s.get("min_conviccao", 0.65))
 
     prompt_content = (
@@ -241,7 +300,7 @@ def _execute_ai_http_request(
         "model": model,
         "messages": [{"role": "user", "content": prompt_content}],
         "temperature": 0.1,
-        "max_tokens": 150,
+        "max_tokens": 600,
     }
 
     err_msg = "Resposta não contém JSON válido"
@@ -256,7 +315,7 @@ def _execute_ai_http_request(
                 "Authorization": f"Bearer {api_key}",
                 "User-Agent": "Freqtrade-AIGuardian/1.0",
             },
-            timeout=(3.0, 8.0),
+            timeout=_request_timeout_for_model(model, is_exit=False),
         )
         latency_ms = (time.perf_counter() - t0) * 1000.0
         with _CACHE_LOCK:
@@ -270,7 +329,7 @@ def _execute_ai_http_request(
                 err_msg = "Resposta 200 sem lista 'choices' válida"
             else:
                 msg_obj = choices[0].get("message", {}) if isinstance(choices[0], dict) else {}
-                content = str(msg_obj.get("content", "")).strip()
+                content = str(msg_obj.get("content") or "").strip()
 
                 json_match = re.search(r"\{.*\}", content, re.DOTALL)
                 if json_match:
@@ -317,7 +376,7 @@ def _execute_ai_http_request(
                 else:
                     err_msg = f"Resposta 200 não contém JSON válido: {content[:80]}"
         else:
-            err_msg = f"HTTP {resp.status_code}"
+            err_msg = _extract_http_error_detail(resp)
     except requests.RequestException as e:
         logger.warning("[AI GUARDIAN FAIL-CLOSED] Timeout/Rede (%s) -> Veto preventivo", e)
         err_msg = f"Timeout/Rede na API ({e})"
@@ -684,7 +743,7 @@ def consult_ai_exit(
     regime_bull: bool,
 ) -> dict:
     """
-    Consulta o Claude Fable 5.1 via Mirai API para avaliar encerramento antecipado de posição aberta.
+    Consulta a Eden AI v3 para avaliar encerramento antecipado de posição aberta.
     Retorno garantido sem exceção:
     {"sair": bool, "motivo": str, "origem": "ia" | "bypass" | "fallback"}
     """
@@ -693,8 +752,8 @@ def consult_ai_exit(
         return {"sair": False, "motivo": "IA de saída pausada", "origem": "bypass"}
 
     api_key = s.get("api_key", "").strip()
-    endpoint = s.get("endpoint", "").strip()
-    model = s.get("model", "claude-fable-5.1")
+    endpoint = normalize_endpoint(s.get("endpoint", ""))
+    model = normalize_model(s.get("model", DEFAULT_EDENAI_MODEL))
 
     if not api_key or not endpoint:
         return {"sair": False, "motivo": "Sem chave configurada", "origem": "bypass"}
@@ -716,7 +775,7 @@ def consult_ai_exit(
         "model": model,
         "messages": [{"role": "user", "content": prompt_content}],
         "temperature": 0.1,
-        "max_tokens": 120,
+        "max_tokens": 500,
     }
 
     try:
@@ -728,11 +787,11 @@ def consult_ai_exit(
                 "Authorization": f"Bearer {api_key}",
                 "User-Agent": "Freqtrade-AIGuardian/1.0",
             },
-            timeout=(2.0, 2.5),
+            timeout=_request_timeout_for_model(model, is_exit=True),
         )
         if resp.status_code == 200:
             data = resp.json()
-            content = data["choices"][0]["message"]["content"].strip()
+            content = str((data.get("choices") or [{}])[0].get("message", {}).get("content") or "").strip()
 
             json_match = re.search(r"\{.*\}", content, re.DOTALL)
             if json_match:
@@ -757,10 +816,11 @@ def consult_ai_exit(
 
 
 def test_ai_connection() -> tuple[bool, str]:
-    """Testa a conectividade da API com latência real medida em milissegundos."""
+    """Testa a conectividade da API Eden AI v3 com latência real medida em milissegundos."""
     s = get_state()
     api_key = s.get("api_key", "").strip()
-    endpoint = s.get("endpoint", "").strip()
+    endpoint = normalize_endpoint(s.get("endpoint", ""))
+    model = normalize_model(s.get("model", DEFAULT_EDENAI_MODEL))
     if not api_key:
         return False, "❌ Chave de API não informada."
     if not endpoint:
@@ -769,9 +829,10 @@ def test_ai_connection() -> tuple[bool, str]:
     t0 = time.time()
     try:
         payload = {
-            "model": s.get("model", "claude-fable-5.1"),
+            "model": model,
             "messages": [{"role": "user", "content": 'Responda estritamente em JSON: {"status": "ok"}'}],
-            "max_tokens": 30,
+            "temperature": 0.1,
+            "max_tokens": 250,
         }
         resp = requests.post(
             endpoint,
@@ -781,12 +842,12 @@ def test_ai_connection() -> tuple[bool, str]:
                 "Authorization": f"Bearer {api_key}",
                 "User-Agent": "Freqtrade-AIGuardian/1.0",
             },
-            timeout=12.0,
+            timeout=20.0,
         )
         latency_ms = int((time.time() - t0) * 1000)
         if resp.status_code == 200:
-            return True, f"✅ Conexão OK! Modelo: `{s.get('model')}` | Latência: `{latency_ms}ms`"
-        return False, f"❌ Erro de status HTTP {resp.status_code}"
+            return True, f"✅ Conexão Eden AI v3 OK! Modelo: `{model}` | Latência: `{latency_ms}ms`"
+        return False, f"❌ Erro de status {_extract_http_error_detail(resp)}"
     except Exception as exc:  # noqa: BLE001
         return False, f"❌ Erro de conexão ({exc})"
 
@@ -798,7 +859,8 @@ def format_ai_guardian_text() -> str:
     status_emoji = "🟢 *ATIVO (Veto Cognitivo Ligado)*" if enabled else "🔴 *PAUSADO (Bypass Geral)*"
     min_conv = int(s.get("min_conviccao", 0.65) * 100)
     key_masked = mask_key(s.get("api_key", ""))
-    model = s.get("model", "claude-fable-5.1")
+    model = normalize_model(s.get("model", DEFAULT_EDENAI_MODEL))
+    free_tag = " (Free)" if model in EDENAI_FREE_MODELS else ""
 
     queries = s.get("total_queries", 0)
     approvals = s.get("total_approvals", 0)
@@ -820,9 +882,9 @@ def format_ai_guardian_text() -> str:
     ts_now = time.strftime("%H:%M:%S")
 
     return (
-        f"🧠 *Guardião de Risco Cognitivo ({model})*\n\n"
+        f"🧠 *Guardião de Risco Cognitivo (Eden AI v3)*\n\n"
         f"• *Status:* {status_emoji}\n"
-        f"• *Motor Cognitivo:* `{model}`\n"
+        f"• *Motor Cognitivo:* `{model}`{free_tag}\n"
         f"• *API Key:* `{key_masked}`\n"
         f"• *Convicção Mínima:* `{min_conv}%`\n"
         f"• *Saída Inteligente (Profit Shield):* `🟢 Ativa (15m)`\n"
@@ -869,14 +931,17 @@ def build_ai_guardian_inline_markup():
         conv_btns,
         [
             InlineKeyboardButton("🔑 Inserir API Key", callback_data="unk_ai:key"),
+            InlineKeyboardButton("🤖 Trocar Modelo Free", callback_data="unk_ai:cycle_model"),
+        ],
+        [
             InlineKeyboardButton("🧪 Testar Conexão", callback_data="unk_ai:test"),
-        ],
-        [
             InlineKeyboardButton("📋 Ver Parecer", callback_data="unk_ai:verdict"),
-            InlineKeyboardButton("🔄 Atualizar", callback_data="unk_ai:refresh"),
         ],
         [
+            InlineKeyboardButton("🔄 Atualizar", callback_data="unk_ai:refresh"),
             InlineKeyboardButton("🏦 Ir para Menu da Corretora", callback_data="unk_ex:refresh"),
+        ],
+        [
             InlineKeyboardButton("🏠 Menu Principal", callback_data="unk_nav:menu"),
         ],
     ])

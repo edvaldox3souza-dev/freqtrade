@@ -133,5 +133,5 @@ def test_format_shadow_stats_text(mock_get_stats):
     text = format_shadow_stats_text()
     assert "Telemetria de Shadow Trading" in text
     assert "87.5%" in text
-    assert "Claude Opus 5.5" in text
+    assert "Eden AI v3" in text
     assert "+24.50%" in text

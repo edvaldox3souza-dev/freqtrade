@@ -927,12 +927,13 @@ def format_corretora_text() -> str:
     else:
         stop_nativo = "🟢 ATIVO no Livro Kraken (Stoploss na Corretora)" if st.get("stoploss_on_exchange") else "🟡 Stop Local (Monitorado pelo Bot)"
     try:
+        from user_data.ai_guardian import DEFAULT_EDENAI_MODEL
         from user_data.ai_guardian import get_state as _ai_st
         s_ai = _ai_st()
-        m_name = s_ai.get("model", "claude-opus-5.5")
+        m_name = s_ai.get("model", DEFAULT_EDENAI_MODEL)
         ai_status = f"🟢 ATIVADA ({m_name})" if s_ai.get("enabled", False) else "🔴 PAUSADA"
     except Exception:
-        ai_status = "🟢 ATIVADA (Claude Opus 5.5)"
+        ai_status = "🟢 ATIVADA (Eden AI v3 Free)"
     return (
         f"🏦 *Configuração da Corretora & API*\n\n"
         f"• *Corretora atual:* `{st['exchange'].upper()}`\n"
@@ -1091,13 +1092,14 @@ def get_welcome_message() -> str:
         active_strat = "RenderQuantV3_Defensive"
 
     try:
+        from user_data.ai_guardian import DEFAULT_EDENAI_MODEL
         from user_data.ai_guardian import get_state as get_ai_state
         ai_st = get_ai_state()
-        ai_model = ai_st.get("model", "claude-opus-5.5")
+        ai_model = ai_st.get("model", DEFAULT_EDENAI_MODEL)
         ai_on = ai_st.get("enabled", True)
         ai_desc = f"{ai_model} 🟢 Ativo" if ai_on else f"{ai_model} 🔴 Pausado"
     except Exception:
-        ai_desc = "claude-opus-5.5 🟢 Ativo"
+        ai_desc = "Eden AI v3 Free 🟢 Ativo"
 
     if is_dry:
         mode_line = "🛡️ *Modo:* Simulação (`Dry-Run` — Carteira Virtual: `1000 USD`)"
@@ -1136,8 +1138,8 @@ def format_ai_guardian_text() -> str:
         try:
             return mod.format_ai_guardian_text()
         except Exception as exc:
-            return f"🧠 *Guardião IA (Claude Opus 5.5)*\n\n⚠️ Erro ao formatar: `{exc}`"
-    return "🧠 *Guardião IA (Claude Opus 5.5)*\n\n• *Status:* 🟢 *ATIVO (Veto Cognitivo Ligado)*\n• *Motor Cognitivo:* `claude-opus-5.5` (Mirai API)\n• *Convicção Mínima:* `65%`\n• *Saída Inteligente (Profit Shield):* `🟢 Ativa`"
+            return f"🧠 *Guardião IA (Eden AI v3)*\n\n⚠️ Erro ao formatar: `{exc}`"
+    return "🧠 *Guardião IA (Eden AI v3)*\n\n• *Status:* 🟢 *ATIVO (Veto Cognitivo Ligado)*\n• *Motor Cognitivo:* `cloudflare/@cf/mistral/mistral-7b-instruct-v0.2-lora` (Eden AI v3 Free)\n• *Convicção Mínima:* `65%`\n• *Saída Inteligente (Profit Shield):* `🟢 Ativa`"
 
 
 def build_ai_guardian_inline_markup():
@@ -2042,9 +2044,11 @@ def install_pt_br_hooks() -> None:
             return
         elif data.startswith("unk_ai:"):
             from user_data.ai_guardian import (
+                DEFAULT_EDENAI_ENDPOINT,
+                EDENAI_FREE_MODELS,
                 get_state as _ai_get_state,
-                update_state as _ai_update_state,
                 test_ai_connection as _ai_test,
+                update_state as _ai_update_state,
             )
             sub = data.split(":", 1)[1]
             if sub == "toggle" or sub == "quick_toggle":
@@ -2056,6 +2060,16 @@ def install_pt_br_hooks() -> None:
                     await q.message.reply_text(f"🧠 Guardião IA: {status_txt}")
                 except Exception:
                     pass
+            elif sub == "cycle_model":
+                cur = _ai_get_state()
+                cur_model = cur.get("model", EDENAI_FREE_MODELS[0])
+                try:
+                    next_idx = (list(EDENAI_FREE_MODELS).index(cur_model) + 1) % len(EDENAI_FREE_MODELS)
+                except ValueError:
+                    next_idx = 0
+                next_model = EDENAI_FREE_MODELS[next_idx]
+                _ai_update_state(model=next_model, endpoint=DEFAULT_EDENAI_ENDPOINT)
+                await q.answer(f"🤖 Modelo alterado para: {next_model}", show_alert=False)
             elif sub.startswith("conv:"):
                 try:
                     c_val = float(sub.split(":", 1)[1])
@@ -2067,13 +2081,13 @@ def install_pt_br_hooks() -> None:
                 from telegram import InlineKeyboardButton, InlineKeyboardMarkup
                 cancel_kb = InlineKeyboardMarkup([[InlineKeyboardButton("❌ Cancelar", callback_data="unk_input:cancel")]])
                 await q.message.reply_text(
-                    "Envie agora apenas a sua *Chave de API do AI Guardian (Claude Opus 5.5 / Mirai)*.\nSua mensagem será apagada do chat imediatamente após o salvamento.",
+                    "Envie agora apenas a sua *Chave de API da Eden AI v3* (`sk-eden-...`).\nSua mensagem será apagada do chat imediatamente após o salvamento.",
                     parse_mode="Markdown",
                     reply_markup=cancel_kb,
                 )
                 return
             elif sub == "test":
-                await q.answer("🧪 Testando conexão com Claude Opus 5.5...", show_alert=False)
+                await q.answer("🧪 Testando conexão com Eden AI v3...", show_alert=False)
                 ok, t_msg = _ai_test()
                 await q.message.reply_text(t_msg, parse_mode="Markdown")
                 return
@@ -2745,10 +2759,10 @@ def install_pt_br_hooks() -> None:
             except Exception:
                 pass
             if field == "ai_api_key":
-                from user_data.ai_guardian import update_state as _ai_update_state
-                _ai_update_state(api_key=txt.strip())
+                from user_data.ai_guardian import DEFAULT_EDENAI_ENDPOINT, update_state as _ai_update_state
+                _ai_update_state(api_key=txt.strip(), endpoint=DEFAULT_EDENAI_ENDPOINT)
                 await update.effective_chat.send_message(
-                    "✅ *Chave do Claude Fable (Mirai API) salva com sucesso!*\n\n" + format_ai_guardian_text(),
+                    "✅ *Chave da Eden AI v3 salva com sucesso!*\n\n" + format_ai_guardian_text(),
                     parse_mode="Markdown",
                     reply_markup=build_ai_guardian_inline_markup(),
                 )
