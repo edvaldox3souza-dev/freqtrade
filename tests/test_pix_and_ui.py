@@ -67,8 +67,15 @@ def test_all_keyboards_respect_mobile_and_callback_limits():
         _assert_keyboard_mobile_rules(kb)
 
     main_texts = [btn.text for row in main_menu_keyboard(1).inline_keyboard for btn in row]
-    assert "🌐 Acessar Website" in main_texts
-    assert "🔐 Login do Site" in main_texts
+    assert "webPanel" in main_texts
+    assert "🌐 Acessar Website" not in main_texts
+    assert "🔐 Login do Site" not in main_texts
+    web_texts = [
+        btn.text
+        for row in web_auth_keyboard("https://brazil-iptv-bot.onrender.com").inline_keyboard
+        for btn in row
+    ]
+    assert "🌐 Abrir Website" in web_texts
 
 
 def test_pix_static_emv_crc16_and_qr_png():

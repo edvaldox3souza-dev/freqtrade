@@ -9,7 +9,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramForbiddenError
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BotCommand, MenuButtonWebApp, WebAppInfo
+from aiogram.types import BotCommand, MenuButtonCommands
 from aiogram.utils.text_decorations import html_decoration
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
@@ -31,27 +31,19 @@ logger = logging.getLogger("brazil_iptv.main")
 
 
 async def configure_bot_commands(bot: Bot) -> None:
-    """Registra menu de comandos e fixa o Website no botão de menu do Telegram."""
+    """Registra menu de comandos fixo no Telegram mantendo o botão Menu padrão."""
     commands = [
         BotCommand(command="start", description="Abrir menu principal"),
         BotCommand(command="planos", description="Ver planos IPTV"),
         BotCommand(command="catalogo", description="Ver e buscar canais, filmes e séries"),
         BotCommand(command="players", description="Apps recomendados e tutorial"),
-        BotCommand(command="site", description="Website e login de acesso"),
+        BotCommand(command="site", description="webPanel — Website e login"),
         BotCommand(command="revenda", description="Área do revendedor e créditos"),
         BotCommand(command="acessos", description="Meus acessos IPTV"),
         BotCommand(command="help", description="Ajuda e suporte"),
     ]
     await bot.set_my_commands(commands)
-
-    website_url = settings.effective_website_url()
-    if website_url.startswith("https://"):
-        await bot.set_chat_menu_button(
-            menu_button=MenuButtonWebApp(
-                text="🌐 Website",
-                web_app=WebAppInfo(url=website_url),
-            )
-        )
+    await bot.set_chat_menu_button(menu_button=MenuButtonCommands())
 
 
 async def trial_expiry_watcher(bot: Bot) -> None:

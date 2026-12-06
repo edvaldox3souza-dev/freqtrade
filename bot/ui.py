@@ -58,13 +58,7 @@ def main_menu_keyboard(telegram_id: int) -> InlineKeyboardMarkup:
         ],
         [
             InlineKeyboardButton(
-                text="🌐 Acessar Website",
-                url=settings.effective_website_url(),
-            )
-        ],
-        [
-            InlineKeyboardButton(
-                text="🔐 Login do Site",
+                text="webPanel",
                 callback_data=MenuCb(action="web_auth").pack(),
             )
         ],
