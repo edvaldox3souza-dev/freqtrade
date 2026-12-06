@@ -138,11 +138,14 @@ async def test_cmd_teste_ordem_executa_force_entry():
         assert any("Ordem Real Executada com Sucesso" in c for c in calls)
 
 
-def test_telegram_menu_contains_teste_command():
-    """Valida se o comando teste e botões estão no teclado e menu inline."""
+def test_telegram_menu_excludes_teste_command():
+    """Valida que o comando /teste e botões de teste real foram removidos de todos os menus."""
     kb = start_bot.PT_BR_KEYBOARD
-    assert any("🧪 Testar Ordem Real" in row for row in kb)
+    assert not any("Testar Ordem Real" in cell for row in kb for cell in row)
 
     markup = start_bot.build_main_menu_inline_markup()
     button_datas = [btn.callback_data for row in markup.inline_keyboard for btn in row]
-    assert "unk_nav:teste" in button_datas
+    assert "unk_nav:teste" not in button_datas
+
+    source = pathlib.Path(start_bot.__file__).read_text(encoding="utf-8")
+    assert 'BotCommand("teste"' not in source

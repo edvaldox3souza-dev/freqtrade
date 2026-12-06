@@ -141,15 +141,15 @@ def is_authorized_chat(update) -> bool:
 
 
 PT_BR_KEYBOARD = [
-    ["🧪 Testar Ordem Real", "🎯 Mudar Estratégia"],
+    ["🎯 Mudar Estratégia", "🧠 Guardião IA"],
     ["📊 Operações Abertas", "💰 Resultados"],
     ["💳 Saldo da Conta", "📈 Desempenho"],
     ["❓ Por Que Não?", "🔭 Scanner Mercado"],
     ["📋 Pares Ativos", "🏆 Por Moeda"],
     ["▶️ Iniciar Robô", "⏸️ Pausar Robô"],
-    ["🏦 Corretora", "🧠 Guardião IA"],
-    ["🩺 Diagnóstico", "⚙️ Configurações"],
-    ["🌐 Painel Web", "❓ Ajuda (Guia)"],
+    ["🏦 Corretora", "🩺 Diagnóstico"],
+    ["🌐 Painel Web", "⚙️ Configurações"],
+    ["❓ Ajuda (Guia)"],
 ]
 
 PT_BR_BUTTON_MAP = {
@@ -886,10 +886,9 @@ def build_main_menu_inline_markup():
             callback_data="unk_ai:quick_toggle",
         )
     except Exception:
-        ai_quick = InlineKeyboardButton("🧠 Guardião IA (Fable)", callback_data="unk_ai:open")
+        ai_quick = InlineKeyboardButton("🧠 Guardião IA (Eden AI v3)", callback_data="unk_ai:open")
 
     return InlineKeyboardMarkup([
-        [InlineKeyboardButton("🧪 Testar Ordem Real (Kraken)", callback_data="unk_nav:teste")],
         [ai_quick],
         [InlineKeyboardButton("🏦 Corretora / API", callback_data="unk_ex:refresh"), InlineKeyboardButton("🎯 Estratégia", callback_data="unk_strat:refresh")],
         [InlineKeyboardButton("📊 Operações Abertas", callback_data="unk_nav:status"), InlineKeyboardButton("💰 Lucros", callback_data="unk_nav:profit")],
@@ -905,7 +904,7 @@ def build_corretora_inline_rows() -> list[list[tuple[str, str]]]:
         [("🟢 KuCoin", "unk_ex:kucoin"), ("🟡 Binance", "unk_ex:binance")],
         [("🔑 API Key", "unk_input:api_key"), ("🔐 API Secret", "unk_input:api_secret"), ("🗝️ Passphrase", "unk_input:passphrase")],
         [("🛡️ Modo Simulado", "unk_mode:dry"), ("🚀 Conta Real", "unk_mode:live")],
-        [("🧠 Guardião IA (Claude Opus 5.5)", "unk_ai:open")],
+        [("🧠 Guardião IA (Eden AI v3)", "unk_ai:open")],
         [("🗑️ Limpar Chaves", "unk_api:clear"), ("🔄 Atualizar", "unk_ex:refresh"), ("🏠 Menu", "unk_nav:menu")],
     ]
 
@@ -2843,10 +2842,9 @@ async def setup_telegram_menu() -> None:
         print(f"[telegram] Alerta ao conectar na API do Telegram: {exc}", flush=True)
 
     cmds = [
-        BotCommand("teste", "Executar 1 ordem real minima na Kraken e monitorar"),
         BotCommand("menu", "Menu principal interativo com botoes"),
         BotCommand("start", "Painel principal em Portugues"),
-        BotCommand("ia", "Guardião IA Claude Fable (Ativar/Pausar)"),
+        BotCommand("ia", "Guardião IA Eden AI v3 (Ativar/Pausar)"),
         BotCommand("corretora", "Configurar corretora e chaves API"),
         BotCommand("estrategia", "Mudar estrategia de operacao"),
         BotCommand("status", "Ver operacoes abertas"),

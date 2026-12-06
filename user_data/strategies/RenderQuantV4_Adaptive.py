@@ -11,6 +11,7 @@ Inspirada no cruzamento de dados de mercado, NostalgiaForInfinity e SMAOffsetPro
 """
 import logging
 import pathlib
+import time
 from datetime import datetime, timezone
 from typing import Any, Optional
 
@@ -126,7 +127,27 @@ class RenderQuantV4_Adaptive(IStrategy):
         dataframe["lower_wick_ratio"] = ((candle_body_bottom - low) / candle_range).fillna(0.0)
 
         # Volume notional acumulado em 24h (6 velas de 4h)
-        dataframe["vol_usd_24h"] = (dataframe["volume"] * close).rolling(6, min_periods=3).sum().fillna(0)
+        vol = dataframe["volume"]
+        dataframe["vol_usd_24h"] = (vol * close).rolling(6, min_periods=3).sum().fillna(0)
+
+        # Modified Z-Score de Volume via MAD (janela 24 velas de 4h = 4 dias)
+        rolling_vol = vol.rolling(window=24, min_periods=6)
+        med_vol = rolling_vol.median().fillna(vol)
+        mad_vol = (vol - med_vol).abs().rolling(window=24, min_periods=6).median().fillna(1.0)
+        safe_mad = np.maximum(mad_vol.values, 1e-4)
+        raw_z = 0.6745 * (vol.values - med_vol.values) / safe_mad
+        dataframe["vol_modified_z"] = np.clip(
+            np.nan_to_num(raw_z, nan=0.0, posinf=10.0, neginf=-10.0), -10.0, 10.0
+        )
+
+        # Kaufman Efficiency Ratio (KER - janela 10 velas de 4h)
+        ker_dir = (close - close.shift(10)).abs()
+        ker_vol = close.diff().abs().rolling(10, min_periods=10).sum().replace(0, np.nan)
+        dataframe["ker"] = (ker_dir / ker_vol).clip(lower=0.0, upper=1.0).fillna(0.0)
+
+        # Distância estrutural da EMA200 e retorno 24h
+        dataframe["ema200_dist_pct"] = ((close / dataframe["ema200"].replace(0, np.nan)) - 1.0).fillna(0.0)
+        dataframe["ret_24h_pct"] = close.pct_change(6).fillna(0.0)
 
         # BTC Macro Guard (alinhado por timestamp 'date' quando disponível para evitar drift de RangeIndex)
         stake = "USDT"
@@ -167,10 +188,52 @@ class RenderQuantV4_Adaptive(IStrategy):
                 dataframe["btc_above_ema50"] = True
                 dataframe["btc_no_crash"] = True
         else:
-            dataframe["btc_above_ema50"] = True
+            dataframe["btc_above_ema50"] = (close > dataframe["ema50"]).fillna(False).astype(bool)
             dataframe["btc_no_crash"] = True
 
+        # Regime de mercado real: ativo acima da EMA50 e BTC saudável acima da EMA50
+        dataframe["market_regime_bull"] = (
+            (close > dataframe["ema50"]).fillna(False) & dataframe["btc_above_ema50"].astype(bool)
+        )
+
         return dataframe
+
+    @staticmethod
+    def _extract_ai_metrics(last_row: Any) -> tuple[float, float, float, bool, dict[str, Any], float | None]:
+        """Extrai métricas reais da última vela para o Guardião IA sem valores chumbados."""
+        close_v = float(last_row.get("close", 0.0) or 0.0)
+        ema50_v = last_row.get("ema50")
+        ema200_v = last_row.get("ema200")
+        btc_above = bool(last_row.get("btc_above_ema50", False))
+
+        if "market_regime_bull" in last_row and pd.notna(last_row["market_regime_bull"]):
+            regime_bull = bool(last_row["market_regime_bull"])
+        elif ema50_v is not None and pd.notna(ema50_v) and close_v > 0:
+            regime_bull = bool(close_v > float(ema50_v)) and btc_above
+        else:
+            regime_bull = btc_above
+
+        ker_val = float(last_row.get("ker", 0.30) if pd.notna(last_row.get("ker", 0.30)) else 0.30)
+        atr_val = float(last_row.get("atr_pct", 0.02) if pd.notna(last_row.get("atr_pct", 0.02)) else 0.02)
+        vol_z_val = float(last_row.get("vol_modified_z", 0.5) if pd.notna(last_row.get("vol_modified_z", 0.5)) else 0.5)
+
+        if "ema200_dist_pct" in last_row and pd.notna(last_row["ema200_dist_pct"]):
+            ema200_dist = float(last_row["ema200_dist_pct"])
+        elif ema200_v is not None and pd.notna(ema200_v) and float(ema200_v) > 0 and close_v > 0:
+            ema200_dist = (close_v / float(ema200_v)) - 1.0
+        else:
+            ema200_dist = None
+
+        candle_dt = last_row.get("date")
+        c_ts = candle_dt.timestamp() if hasattr(candle_dt, "timestamp") else None
+        market_ctx = {
+            "rsi": float(last_row["rsi"]) if "rsi" in last_row and pd.notna(last_row["rsi"]) else None,
+            "bb_pos": float(last_row["bb_pos"]) if "bb_pos" in last_row and pd.notna(last_row["bb_pos"]) else None,
+            "ema200_dist_pct": ema200_dist,
+            "btc_above_ema50": btc_above,
+            "ret_24h_pct": float(last_row["ret_24h_pct"]) if "ret_24h_pct" in last_row and pd.notna(last_row["ret_24h_pct"]) else None,
+        }
+        return ker_val, atr_val, vol_z_val, regime_bull, market_ctx, c_ts
 
     def populate_entry_trend(self, dataframe: DataFrame, metadata: dict) -> DataFrame:
         if dataframe.empty:
@@ -264,21 +327,21 @@ class RenderQuantV4_Adaptive(IStrategy):
             if rm_str in ("live", "dry_run") and not dataframe.empty and "enter_long" in dataframe.columns and dataframe["enter_long"].iloc[-1] == 1:
                 from user_data.ai_guardian import enqueue_ai_pre_evaluation
                 last_row = dataframe.iloc[-1]
-                candle_dt = last_row.get("date")
-                c_ts = candle_dt.timestamp() if hasattr(candle_dt, "timestamp") else None
+                ker_val, atr_val, vol_z_val, regime_bull_val, market_ctx, c_ts = self._extract_ai_metrics(last_row)
                 enqueue_ai_pre_evaluation(
                     pair=str(metadata.get("pair", "")),
                     rate=float(last_row.get("close", 0.0)),
-                    ker=0.50,
-                    atr_pct=float(last_row.get("atr_pct", 0.02)),
-                    vol_z=1.0,
-                    regime_bull=True,
+                    ker=ker_val,
+                    atr_pct=atr_val,
+                    vol_z=vol_z_val,
+                    regime_bull=regime_bull_val,
                     daily_drawdown_pct=0.0,
                     mode="RenderQuantV4_Adaptive",
                     side="long",
                     signal_tag=str(last_row.get("enter_tag", "V4:entry")),
                     timeframe_secs=14400,
                     candle_ts=c_ts,
+                    market_context=market_ctx,
                 )
         except Exception as exc:
             logger.debug("V4: pré-avaliação IA ignorada: %s", exc)
@@ -406,29 +469,28 @@ class RenderQuantV4_Adaptive(IStrategy):
                 from user_data.ai_guardian import get_or_enqueue_ai_verdict, get_state
                 s_ai = get_state()
                 if s_ai.get("enabled", False):
-                    atr_val = 0.02
+                    ker_val, atr_val, vol_z_val, regime_bull_val = 0.30, 0.02, 0.5, False
+                    market_ctx: dict[str, Any] | None = None
                     c_ts = None
                     dp = getattr(self, "dp", None)
                     if dp is not None:
                         df, _ = dp.get_analyzed_dataframe(pair, self.timeframe)
                         if df is not None and not df.empty:
-                            atr_val = float(df["atr_pct"].iloc[-1] or 0.02)
-                            candle_dt = df.iloc[-1].get("date")
-                            if hasattr(candle_dt, "timestamp"):
-                                c_ts = candle_dt.timestamp()
+                            ker_val, atr_val, vol_z_val, regime_bull_val, market_ctx, c_ts = self._extract_ai_metrics(df.iloc[-1])
                     verdict = get_or_enqueue_ai_verdict(
                         pair=pair,
                         rate=rate,
-                        ker=0.50,
+                        ker=ker_val,
                         atr_pct=atr_val,
-                        vol_z=1.0,
-                        regime_bull=True,
+                        vol_z=vol_z_val,
+                        regime_bull=regime_bull_val,
                         daily_drawdown_pct=daily_dd,
                         mode="RenderQuantV4_Adaptive",
                         side=side,
                         signal_tag=str(entry_tag or ""),
                         timeframe_secs=14400,
                         candle_ts=c_ts,
+                        market_context=market_ctx,
                     )
                     # Telemetria assíncrona de Shadow Trading no Neon PostgreSQL (não bloqueante)
                     try:
@@ -438,14 +500,14 @@ class RenderQuantV4_Adaptive(IStrategy):
                             strategy="RenderQuantV4_Adaptive",
                             entry_rate=rate,
                             entry_tag=entry_tag or "v4_entry",
-                            ai_approved=verdict.get("aprovado", True),
-                            ai_conviccao=verdict.get("conviccao", 0.70),
+                            ai_approved=verdict.get("aprovado", False),
+                            ai_conviccao=verdict.get("conviccao", 0.0),
                             ai_motivo=verdict.get("motivo", ""),
                         )
                     except Exception as exc:
                         logger.debug("V4: shadow tracker record falhou: %s", exc)
 
-                    if not verdict.get("aprovado", True):
+                    if not verdict.get("aprovado", False):
                         logger.warning("V4 [AI GUARDIAN VETO]: entrada em %s vetada pela IA: %s", pair, verdict.get("motivo"))
                         return False
                     logger.info("V4 [AI GUARDIAN PASS]: entrada em %s aprovada pela IA (%.0f%% | %s)", pair, verdict.get("conviccao", 0.70) * 100, verdict.get("motivo"))
@@ -455,3 +517,73 @@ class RenderQuantV4_Adaptive(IStrategy):
             logger.error("V4 [FAIL-CLOSED]: erro no gate de risco (%s) - %s vetada", exc, pair)
             return False
         return True
+
+    _last_ai_exit_check: dict[str, float] = {}
+
+    def custom_exit(
+        self,
+        pair: str,
+        trade: Trade,
+        current_time: datetime,
+        current_rate: float,
+        current_profit: float,
+        **kwargs: Any,
+    ) -> Optional[str]:
+        """Saída cognitiva inteligente da V4 (Profit Shield + corte de estagnação em 4h)."""
+        open_minutes = 0.0
+        trade_open_date = getattr(trade, "open_date_utc", None)
+        if trade_open_date is not None and current_time is not None:
+            try:
+                ct_utc = current_time.replace(tzinfo=timezone.utc) if current_time.tzinfo is None else current_time.astimezone(timezone.utc)
+                od_utc = trade_open_date.replace(tzinfo=timezone.utc) if trade_open_date.tzinfo is None else trade_open_date.astimezone(timezone.utc)
+                open_minutes = max(0.0, (ct_utc - od_utc).total_seconds() / 60.0)
+            except Exception as exc:
+                logger.debug("V4: erro ao calcular duração do trade: %s", exc)
+
+        qualifies_profit_shield = current_profit >= 0.015
+        qualifies_stagnation_cut = open_minutes >= 240.0 and current_profit < 0.005
+        if not (qualifies_profit_shield or qualifies_stagnation_cut):
+            return None
+
+        now_ts = time.time()
+        if (now_ts - self._last_ai_exit_check.get(pair, 0.0)) < 900.0:
+            return None
+
+        dp = getattr(self, "dp", None)
+        dp_rm = getattr(dp, "runmode", None) if dp is not None else None
+        if dp_rm is None and isinstance(getattr(self, "config", None), dict):
+            dp_rm = self.config.get("runmode")
+        rm_str = str(getattr(dp_rm, "value", dp_rm)).lower() if dp_rm is not None else "live"
+        if rm_str not in ("live", "dry_run"):
+            return None
+
+        ker_val, atr_val, regime_bull_val = 0.30, 0.02, False
+        if dp is not None:
+            try:
+                df, _ = dp.get_analyzed_dataframe(pair, self.timeframe)
+                if df is not None and not df.empty:
+                    ker_val, atr_val, _, regime_bull_val, _, _ = self._extract_ai_metrics(df.iloc[-1])
+            except Exception as exc:
+                logger.debug("V4: erro ao ler métricas de saída da IA: %s", exc)
+
+        self._last_ai_exit_check[pair] = now_ts
+        try:
+            from user_data.ai_guardian import consult_ai_exit
+            verdict = consult_ai_exit(
+                pair=pair,
+                current_profit_pct=current_profit,
+                open_duration_min=open_minutes,
+                ker=ker_val,
+                atr_pct=atr_val,
+                regime_bull=regime_bull_val,
+            )
+            if verdict.get("sair", False):
+                reason = str(verdict.get("motivo", "IA Profit Shield"))
+                logger.info(
+                    "V4 [AI GUARDIAN EXIT]: Encerrando %s (Lucro: %+.2f%% | Duração: %.0fm) -> %s",
+                    pair, current_profit * 100, open_minutes, reason,
+                )
+                return f"ia_eden_{reason[:25].strip()}"
+        except Exception as exc:
+            logger.debug("V4: erro não crítico no custom_exit da IA: %s", exc)
+        return None

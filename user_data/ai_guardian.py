@@ -67,7 +67,7 @@ def _request_timeout_for_model(model: str, is_exit: bool = False) -> tuple[float
     lowered = model.lower()
     if "gemma-4" in lowered or "bonsai" in lowered:
         return (3.0, 22.0)
-    return (3.0, 10.0)
+    return (3.0, 14.0)
 
 
 def _extract_http_error_detail(resp) -> str:
@@ -259,6 +259,25 @@ def _prune_cache_locked(now: float, timeframe_secs: int) -> None:
         _ENTRY_VERDICT_CACHE.pop(oldest_key, None)
 
 
+def _format_extra_market_context(market_context: dict | None) -> str:
+    """Formata métricas adicionais de contexto quando fornecidas pela estratégia."""
+    if not isinstance(market_context, dict) or not market_context:
+        return ""
+    lines = []
+    if "rsi" in market_context and market_context["rsi"] is not None:
+        lines.append(f"• RSI(14): {float(market_context['rsi']):.1f}")
+    if "bb_pos" in market_context and market_context["bb_pos"] is not None:
+        lines.append(f"• Posição Bollinger (BB_Pos): {float(market_context['bb_pos'])*100:.1f}%")
+    if "ema200_dist_pct" in market_context and market_context["ema200_dist_pct"] is not None:
+        lines.append(f"• Distância p/ EMA200: {float(market_context['ema200_dist_pct'])*100:+.2f}%")
+    if "btc_above_ema50" in market_context and market_context["btc_above_ema50"] is not None:
+        btc_lbl = "ACIMA da EMA50 (saudável)" if bool(market_context["btc_above_ema50"]) else "ABAIXO da EMA50 (tendência de baixa)"
+        lines.append(f"• Macro BTC: {btc_lbl}")
+    if "ret_24h_pct" in market_context and market_context["ret_24h_pct"] is not None:
+        lines.append(f"• Variação 24h do Ativo: {float(market_context['ret_24h_pct'])*100:+.2f}%")
+    return ("\n".join(lines) + "\n") if lines else ""
+
+
 def _execute_ai_http_request(
     s: dict,
     pair: str,
@@ -272,12 +291,20 @@ def _execute_ai_http_request(
     side: str,
     signal_tag: str,
     candle_bucket: int,
+    market_context: dict | None = None,
 ) -> dict:
     """Executa a chamada HTTP única à Eden AI v3 com timeout separado e parsing estrito."""
     api_key = s.get("api_key", "").strip()
     endpoint = normalize_endpoint(s.get("endpoint", ""))
     model = normalize_model(s.get("model", DEFAULT_EDENAI_MODEL))
     min_conv = float(s.get("min_conviccao", 0.65))
+
+    regime_desc = (
+        "BULL EXPANSÃO (Acima da EMA50 e BTC saudável)"
+        if regime_bull
+        else "BEAR / CONTRA-TENDÊNCIA (Cautela máxima: vetar repiques fracos)"
+    )
+    extra_ctx_block = _format_extra_market_context(market_context)
 
     prompt_content = (
         "Você é o Chief Risk Officer AI (Guardião de Risco Cognitivo) de um fundo quantitativo.\n"
@@ -288,11 +315,13 @@ def _execute_ai_http_request(
         f"• KER (Kaufman Efficiency Ratio): {ker:.4f} (Ruído < 0.35 | Tendência Limpa >= 0.35)\n"
         f"• ATR Percentual: {atr_pct*100:.2f}%\n"
         f"• Volume Z-Score (MAD Baleia): {vol_z:.2f}\n"
-        f"• Regime de Mercado: {'BULL EXPANSÃO' if regime_bull else 'LATERAL/CONSOLIDAÇÃO'}\n"
+        f"• Regime de Mercado: {regime_desc}\n"
         f"• Drawdown Diário Atual: {daily_drawdown_pct*100:.2f}%\n"
-        f"• Modo Operacional: {mode}\n\n"
-        "Avalie se este trade tem alta convicção ou se aparenta falso rompimento/exaustão.\n"
-        "RESPONDA ESTRITAMENTE EM JSON VÁLIDO no seguinte formato (sem texto antes ou depois):\n"
+        f"• Modo Operacional: {mode}\n"
+        f"{extra_ctx_block}\n"
+        "Avalie com rigor se este trade tem alta convicção ou se aparenta falso rompimento/faca caindo.\n"
+        "Se o regime for BEAR / CONTRA-TENDÊNCIA (ex: preço muito abaixo da EMA200 ou BTC abaixo da EMA50) ou KER < 0.30 sem forte absorção, VETE (aprovado=false) para proteger o capital.\n"
+        "RESPONDA ESTRITAMENTE EM JSON VÁLIDO incluindo SEMPRE os 3 campos (mesmo quando aprovado=false):\n"
         '{"aprovado": true, "conviccao": 0.80, "motivo": "Justificativa analítica concisa em até 20 palavras"}'
     )
 
@@ -334,13 +363,15 @@ def _execute_ai_http_request(
                 json_match = re.search(r"\{.*\}", content, re.DOTALL)
                 if json_match:
                     parsed = json.loads(json_match.group(0))
-                    if not isinstance(parsed, dict) or "aprovado" not in parsed or "conviccao" not in parsed:
+                    if not isinstance(parsed, dict) or "aprovado" not in parsed:
                         err_msg = "JSON sem campos obrigatórios ('aprovado', 'conviccao')"
                     elif not isinstance(parsed["aprovado"], bool):
                         err_msg = "Campo 'aprovado' não é booleano"
+                    elif parsed["aprovado"] is True and "conviccao" not in parsed:
+                        err_msg = "JSON sem campos obrigatórios ('aprovado', 'conviccao')"
                     else:
                         aprovado_ia = parsed["aprovado"]
-                        conviccao = float(parsed["conviccao"])
+                        conviccao = float(parsed.get("conviccao", 0.20 if not aprovado_ia else 0.0))
                         if not (0.0 <= conviccao <= 1.0):
                             err_msg = f"Convicção fora do intervalo [0,1]: {conviccao}"
                         else:
@@ -437,6 +468,7 @@ def _worker_loop(worker_epoch: int, task_queue: queue.Queue) -> None:
                 side=task["side"],
                 signal_tag=task["signal_tag"],
                 candle_bucket=task["candle_bucket"],
+                market_context=task.get("market_context"),
             )
 
             now_after = time.time()
@@ -493,6 +525,7 @@ def enqueue_ai_pre_evaluation(
     timeframe_secs: int = _DEFAULT_TIMEFRAME_SECS,
     candle_ts: float | None = None,
     signal_ttl_secs: float | None = None,
+    market_context: dict | None = None,
 ) -> bool:
     """Enfileira avaliação assíncrona da IA sem bloquear o chamador."""
     s = get_state()
@@ -537,6 +570,7 @@ def enqueue_ai_pre_evaluation(
             "submitted_at": now,
             "track_clock_bucket": track_clock_bucket,
             "epoch": _WORKER_EPOCH,
+            "market_context": dict(market_context) if isinstance(market_context, dict) else None,
         }
         try:
             _TASK_QUEUE.put_nowait(task)
@@ -563,6 +597,7 @@ def get_or_enqueue_ai_verdict(
     timeframe_secs: int = _DEFAULT_TIMEFRAME_SECS,
     candle_ts: float | None = None,
     signal_ttl_secs: float | None = None,
+    market_context: dict | None = None,
 ) -> dict:
     """
     Leitura O(1) não bloqueante para confirm_trade_entry():
@@ -617,6 +652,7 @@ def get_or_enqueue_ai_verdict(
         timeframe_secs=tf_secs,
         candle_ts=candle_ts,
         signal_ttl_secs=ttl,
+        market_context=market_context,
     )
     return {
         "aprovado": False,
@@ -643,6 +679,7 @@ def consult_ai_guardian(
     signal_tag: str = "",
     timeframe_secs: int = _DEFAULT_TIMEFRAME_SECS,
     candle_ts: float | None = None,
+    market_context: dict | None = None,
 ) -> dict:
     """
     Consulta direta da IA com deduplicação in-flight e cache (para testes/diagnóstico).
@@ -721,6 +758,7 @@ def consult_ai_guardian(
             side=side,
             signal_tag=str(signal_tag or ""),
             candle_bucket=candle_bucket,
+            market_context=market_context,
         )
         if verdict.get("origem") == "ia":
             with _CACHE_LOCK:

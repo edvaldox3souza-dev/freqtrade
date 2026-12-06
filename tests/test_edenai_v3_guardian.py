@@ -6,6 +6,8 @@ import pathlib
 import sys
 from unittest.mock import MagicMock, patch
 
+import pytest
+
 ROOT = pathlib.Path(__file__).resolve().parent.parent
 if str(ROOT) not in sys.path:
     sys.path.insert(0, str(ROOT))
@@ -154,3 +156,107 @@ def test_test_ai_connection_uses_sufficient_max_tokens_and_normalized_url():
         assert m_post.call_args.args[0] == "https://api.edenai.run/v3/chat/completions"
         assert m_post.call_args.kwargs["json"]["max_tokens"] >= 200
         assert "sk-eden-live-dummy" not in json.dumps(msg)
+
+
+def test_prompt_marks_bear_regime_and_includes_market_context():
+    ai_guardian.clear_verdict_cache()
+    mock_state = {
+        "enabled": True,
+        "api_key": "sk-eden-live-dummy-key-9999",
+        "endpoint": "https://api.edenai.run/v3/chat/completions",
+        "model": "cloudflare/@cf/mistral/mistral-7b-instruct-v0.2-lora",
+        "min_conviccao": 0.65,
+    }
+    mock_resp = MagicMock(status_code=200)
+    mock_resp.json.return_value = {
+        "choices": [{"message": {"content": '{"aprovado": false, "conviccao": 0.30, "motivo": "Bear market"}'}}]
+    }
+
+    with (
+        patch("user_data.ai_guardian.get_state", return_value=mock_state),
+        patch("user_data.ai_guardian.update_state"),
+        patch("requests.post", return_value=mock_resp) as m_post,
+    ):
+        res = ai_guardian.consult_ai_guardian(
+            pair="LINK/USDT",
+            rate=7.28,
+            ker=0.18,
+            atr_pct=0.032,
+            vol_z=0.4,
+            regime_bull=False,
+            daily_drawdown_pct=-0.01,
+            mode="RenderQuantV4_Adaptive",
+            market_context={
+                "rsi": 31.5,
+                "bb_pos": 0.15,
+                "ema200_dist_pct": -0.16,
+                "btc_above_ema50": False,
+                "ret_24h_pct": -0.052,
+            },
+        )
+        assert res["aprovado"] is False
+        sent_prompt = m_post.call_args.kwargs["json"]["messages"][0]["content"]
+        assert "BEAR / CONTRA-TENDÊNCIA" in sent_prompt
+        assert "BULL EXPANSÃO" not in sent_prompt
+        assert "RSI(14): 31.5" in sent_prompt
+        assert "EMA200" in sent_prompt
+
+
+def test_v4_passes_real_bear_metrics_and_supports_ai_custom_exit():
+    from datetime import UTC, datetime, timedelta
+    import pandas as pd
+
+    for mod in ["talib", "talib.abstract", "freqtrade", "freqtrade.persistence", "freqtrade.strategy"]:
+        if mod not in sys.modules:
+            sys.modules[mod] = MagicMock()
+
+    class MockIStrategy:
+        pass
+
+    sys.modules["freqtrade.strategy"].IStrategy = MockIStrategy
+    from user_data.strategies.RenderQuantV4_Adaptive import RenderQuantV4_Adaptive
+
+    strat = RenderQuantV4_Adaptive()
+    df = pd.DataFrame({
+        "date": pd.date_range("2026-12-01", periods=5, freq="4h", tz="UTC"),
+        "open": [100.0, 96.0, 92.0, 88.0, 85.0],
+        "high": [101.0, 97.0, 93.0, 89.0, 86.0],
+        "low": [95.0, 91.0, 87.0, 84.0, 81.0],
+        "close": [96.0, 92.0, 88.0, 85.0, 82.0],
+        "volume": [1000.0, 1100.0, 1200.0, 1300.0, 1400.0],
+        "ema50": [98.0] * 5,
+        "ema200": [105.0] * 5,
+        "rsi": [35.0] * 5,
+        "bb_pos": [0.10] * 5,
+        "atr_pct": [0.025] * 5,
+        "btc_above_ema50": [False] * 5,
+        "ker": [0.22] * 5,
+        "vol_modified_z": [0.35] * 5,
+        "market_regime_bull": [False] * 5,
+        "ema200_dist_pct": [-0.219] * 5,
+        "ret_24h_pct": [-0.14] * 5,
+    })
+    strat.dp = MagicMock()
+    strat.dp.runmode = "live"
+    strat.dp.get_analyzed_dataframe.return_value = (df, None)
+
+    with (
+        patch("user_data.ai_guardian.get_state", return_value={"enabled": True}),
+        patch("user_data.ai_guardian.get_or_enqueue_ai_verdict", return_value={"aprovado": False, "conviccao": 0.25, "motivo": "Bear"}) as m_verdict,
+    ):
+        ok = strat.confirm_trade_entry("LINK/USDT", "limit", 1.0, 82.0, "gtc", datetime.now(UTC), "V4:reversion", "long")
+        assert ok is False
+        kw = m_verdict.call_args.kwargs
+        assert kw["regime_bull"] is False
+        assert kw["ker"] == pytest.approx(0.22)
+        assert kw["vol_z"] == pytest.approx(0.35)
+        assert kw["market_context"]["btc_above_ema50"] is False
+
+    # Testa custom_exit da V4 acionando consult_ai_exit em lucro >= 1.5%
+    mock_trade = MagicMock()
+    mock_trade.open_date_utc = datetime.now(UTC) - timedelta(minutes=60)
+    with patch("user_data.ai_guardian.consult_ai_exit", return_value={"sair": True, "motivo": "Reversão bear", "origem": "ia"}) as m_exit:
+        exit_sig = strat.custom_exit("LINK/USDT", mock_trade, datetime.now(UTC), 83.5, 0.018)
+        assert isinstance(exit_sig, str) and exit_sig.startswith("ia_eden_")
+        m_exit.assert_called_once()
+        assert m_exit.call_args.kwargs["regime_bull"] is False
