@@ -157,7 +157,11 @@ async def test_web_portal_endpoints_and_pushinpay_webhook(tmp_path, monkeypatch)
         ]
         assert any(u.endswith("/revenda") for u in rev_urls)
 
-        # 2. Catálogo público
+        # 2. Catálogo público e checagem de sessão deslogada sem 401
+        r_sess = await client.get("/api/session")
+        assert r_sess.status == 200
+        assert (await r_sess.json())["authenticated"] is False
+
         r_pub = await client.get("/api/public/info")
         assert r_pub.status == 200
         pub_json = await r_pub.json()

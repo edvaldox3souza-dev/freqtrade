@@ -169,6 +169,15 @@ async def logout_handler(request: web.Request) -> web.Response:
     return resp
 
 
+async def session_handler(request: web.Request) -> web.Response:
+    """Verifica sessão atual sem gerar 401 no console para visitantes deslogados."""
+    ctx = await _get_authenticated_context(request)
+    if not ctx:
+        return web.json_response({"ok": True, "authenticated": False})
+    resp = await me_handler(request)
+    return resp
+
+
 async def me_handler(request: web.Request) -> web.Response:
     """Retorna os dados do Usuário Comum ou Revendedor autenticado."""
     ctx = await _get_authenticated_context(request)
@@ -203,6 +212,7 @@ async def me_handler(request: web.Request) -> web.Response:
         return web.json_response(
             {
                 "ok": True,
+                "authenticated": True,
                 "role": "reseller",
                 "user": {
                     "id": user.id,
@@ -231,6 +241,7 @@ async def me_handler(request: web.Request) -> web.Response:
     return web.json_response(
         {
             "ok": True,
+            "authenticated": True,
             "role": "user",
             "user": {
                 "id": user.id,
@@ -429,6 +440,7 @@ def register_portal_routes(app: web.Application) -> None:
     app.router.add_get("/api/public/info", public_info_handler)
     app.router.add_post("/api/login", login_handler)
     app.router.add_post("/api/logout", logout_handler)
+    app.router.add_get("/api/session", session_handler)
     app.router.add_get("/api/me", me_handler)
     app.router.add_get("/api/accounts/{account_id}/status", account_status_handler)
     app.router.add_post("/api/reseller/generate", reseller_generate_handler)
