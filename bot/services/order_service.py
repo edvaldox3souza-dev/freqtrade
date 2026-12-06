@@ -1,4 +1,5 @@
 from datetime import UTC, datetime
+from uuid import uuid4
 
 from aiogram.utils.text_decorations import html_decoration
 from sqlalchemy import select, update
@@ -75,21 +76,20 @@ async def _create_configured_pix(
 async def create_plan_order(
     session: AsyncSession, user: User, plan: Plan
 ) -> tuple[Order, PixChargeResult]:
-    """Cria pedido de assinatura IPTV e gera cobrança PIX."""
+    """Cria pedido de assinatura IPTV gerando PIX antes de abrir escrita no banco."""
+    ext_ref = uuid4().hex[:10].upper()
+    pix = await _create_configured_pix(session, plan.price_cents, ext_ref)
     order = Order(
         user_id=user.id,
         order_type="PLAN",
         plan_id=plan.id,
         amount_cents=plan.price_cents,
         status="PENDING",
+        payment_provider=pix.provider,
+        external_payment_id=pix.external_id,
+        pix_code=pix.pix_code,
     )
     session.add(order)
-    await session.flush()
-
-    pix = await _create_configured_pix(session, plan.price_cents, str(order.id))
-    order.payment_provider = pix.provider
-    order.external_payment_id = pix.external_id
-    order.pix_code = pix.pix_code
     await session.commit()
     await session.refresh(order)
     return order, pix
@@ -98,21 +98,20 @@ async def create_plan_order(
 async def create_reseller_pack_order(
     session: AsyncSession, user: User, pack: ResellerPackage
 ) -> tuple[Order, PixChargeResult]:
-    """Cria pedido de pacote de créditos para revenda e gera cobrança PIX."""
+    """Cria pedido de pacote de créditos para revenda gerando PIX antes de abrir escrita."""
+    ext_ref = uuid4().hex[:10].upper()
+    pix = await _create_configured_pix(session, pack.price_cents, ext_ref)
     order = Order(
         user_id=user.id,
         order_type="RESELLER_PACK",
         reseller_package_id=pack.id,
         amount_cents=pack.price_cents,
         status="PENDING",
+        payment_provider=pix.provider,
+        external_payment_id=pix.external_id,
+        pix_code=pix.pix_code,
     )
     session.add(order)
-    await session.flush()
-
-    pix = await _create_configured_pix(session, pack.price_cents, str(order.id))
-    order.payment_provider = pix.provider
-    order.external_payment_id = pix.external_id
-    order.pix_code = pix.pix_code
     await session.commit()
     await session.refresh(order)
     return order, pix
@@ -140,12 +139,26 @@ async def confirm_order_payment(
     order = (await session.execute(select(Order).where(Order.id == order_id))).scalar_one()
     buyer = (await session.execute(select(User).where(User.id == order.user_id))).scalar_one()
 
-    if order.order_type == "RESELLER_PACK" and order.reseller_package_id:
+    if order.order_type == "RESELLER_PACK":
+        if not order.reseller_package_id:
+            order.delivery_pending = True
+            order.delivered_summary = "Pacote de revenda não vinculado ao pedido"
+            await session.commit()
+            await session.refresh(order)
+            return False, order, None, "Pacote de revenda inválido ou removido."
+
         pack = (
             await session.execute(
                 select(ResellerPackage).where(ResellerPackage.id == order.reseller_package_id)
             )
-        ).scalar_one()
+        ).scalar_one_or_none()
+        if pack is None:
+            order.delivery_pending = True
+            order.delivered_summary = "Pacote de revenda removido antes da entrega"
+            await session.commit()
+            await session.refresh(order)
+            return False, order, None, "Pacote de revenda não encontrado no catálogo."
+
         total_credits = pack.credits + pack.bonus_credits
         await session.execute(
             update(User)
@@ -185,7 +198,7 @@ async def confirm_order_payment(
         order_id=order.id,
         duration_days=duration_days,
         is_trial=False,
-        client_label=buyer.full_name,
+        client_label=None,
         max_connections=screens,
     )
     if account is None:

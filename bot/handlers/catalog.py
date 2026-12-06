@@ -95,7 +95,7 @@ async def _render_catalog(event: Message | CallbackQuery) -> None:
             "• 🗓️ Guia de programação (EPG) integrado\n\n"
             "<i>Solicite seu Teste Grátis de 6h para conhecer!</i>"
         )
-        await safe_edit_or_send(event, text, back_home_keyboard())
+        await safe_edit_or_send(event, text, plans_keyboard([], 1, 1))
         return
 
     cats = ", ".join(html_decoration.quote(c) for c in stats.sample_categories[:8])
@@ -138,19 +138,22 @@ async def cb_catalog_search_start(query: CallbackQuery, state: FSMContext) -> No
         "🔎 <b>Buscar no Catálogo</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
         "Digite o nome do <b>filme</b>, <b>série</b> ou <b>canal</b> que deseja consultar "
-        "(ex: <code>Batman</code>, <code>ESPN</code>, <code>Dorama</code>):",
+        "(ex: <code>Batman</code>, <code>ESPN</code>, <code>Dorama</code>).\n\n"
+        "<i>Envie /cancel para cancelar.</i>",
         back_home_keyboard(),
     )
 
 
-@router.message(CatalogStates.waiting_search_query)
+@router.message(CatalogStates.waiting_search_query, F.text == "/cancel")
+async def msg_catalog_search_cancel(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    await _render_catalog(message)
+
+
+@router.message(CatalogStates.waiting_search_query, F.text, ~F.text.startswith("/"))
 async def msg_catalog_search_results(message: Message, state: FSMContext) -> None:
     term = (message.text or "").strip()
-    if term == "/cancel":
-        await state.clear()
-        await _render_catalog(message)
-        return
-    if len(term) < 2 or term.startswith("/"):
+    if len(term) < 2:
         await message.answer("⚠️ Digite ao menos 2 letras para buscar (ex: Batman) ou /cancel.")
         return
 
@@ -263,7 +266,13 @@ async def _render_my_subscriptions(
             (
                 await session.execute(
                     select(IPTVAccount)
-                    .where(IPTVAccount.assigned_user_id == user.id)
+                    .where(
+                        IPTVAccount.assigned_user_id == user.id,
+                        (
+                            IPTVAccount.client_label.is_(None)
+                            | IPTVAccount.assigned_order_id.is_not(None)
+                        ),
+                    )
                     .order_by(IPTVAccount.id.desc())
                     .limit(5)
                 )
@@ -319,7 +328,11 @@ async def cb_account_status(query: CallbackQuery, callback_data: AccountStatusCb
         await query.answer("Acesso não encontrado.", show_alert=True)
         return
 
-    status_info = await get_player_status(acc.host, acc.username, acc.password)
+    try:
+        status_info = await get_player_status(acc.host, acc.username, acc.password)
+    except Exception as exc:
+        logger.warning("Erro ao consultar player_api.php acesso #%s: %s", acc.id, exc)
+        status_info = None
     if not status_info:
         await safe_edit_or_send(
             query,

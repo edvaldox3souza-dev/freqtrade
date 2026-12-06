@@ -145,26 +145,56 @@
     function brl(cents) {
       return 'R$ ' + (Number(cents || 0) / 100).toFixed(2).replace('.', ',');
     }
+    async function parseJsonSafe(res) {
+      const txt = await res.text();
+      try {
+        return JSON.parse(txt);
+      } catch (e) {
+        return { ok: false, error: `Erro HTTP ${res.status}` };
+      }
+    }
     function copyAccount(accId, btn) {
       const acc = window.__accountsMap[accId];
-      if (!acc || !navigator.clipboard) return;
+      if (!acc) return;
       const txt = `Servidor: ${acc.host}\nUsuario: ${acc.username}\nSenha: ${acc.password}\nM3U: ${acc.m3u_url || ''}`;
-      navigator.clipboard.writeText(txt).then(() => {
+      const markCopied = () => {
         if (!btn) return;
         const orig = btn.innerText;
         btn.innerText = '✓ Copiado';
         setTimeout(() => { btn.innerText = orig; }, 1500);
-      });
+      };
+      if (navigator.clipboard && navigator.clipboard.writeText) {
+        navigator.clipboard.writeText(txt).then(markCopied).catch(() => fallbackCopy(txt, markCopied));
+        return;
+      }
+      fallbackCopy(txt, markCopied);
+    }
+    function fallbackCopy(txt, cb) {
+      try {
+        const ta = document.createElement('textarea');
+        ta.value = txt;
+        ta.style.position = 'fixed';
+        ta.style.opacity = '0';
+        document.body.appendChild(ta);
+        ta.select();
+        document.execCommand('copy');
+        document.body.removeChild(ta);
+        if (cb) cb();
+      } catch (e) {
+        console.error(e);
+      }
     }
 
     async function loadPublicInfo() {
       try {
         const res = await fetch('/api/public/info');
-        const data = await res.json();
-        const botUrl = 'https://t.me/' + (data.bot_username || 'BrazilIPTVBot');
+        const data = await parseJsonSafe(res);
+        const botName = data.bot_username || 'BrazilIPTVBot';
+        const botUrl = 'https://t.me/' + botName;
         document.getElementById('btnOpenBot').href = botUrl;
         document.getElementById('btnRenewBot').href = botUrl;
-        document.getElementById('botTag').textContent = '@' + (data.bot_username || 'BrazilIPTVBot');
+        document.getElementById('botTag').textContent = '@' + botName;
+        document.querySelectorAll('.bot-tag').forEach((el) => { el.textContent = '@' + botName; });
         const grid = document.getElementById('publicPlansGrid');
         grid.innerHTML = (data.plans || []).map((p) => `
           <div class="p-3.5 rounded-xl bg-dark-950 border border-slate-800 flex flex-col justify-between gap-2">
@@ -182,10 +212,17 @@
 
     function renderAccountCard(acc) {
       window.__accountsMap[Number(acc.id)] = acc;
+      const expTs = acc.expires_at ? new Date(acc.expires_at).getTime() : null;
+      const isExpired = expTs !== null && !Number.isNaN(expTs) && expTs <= Date.now();
       const exp = acc.expires_at ? new Date(acc.expires_at).toLocaleString('pt-BR') : 'Pelo servidor';
-      const badge = acc.is_trial
-        ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">Teste 6h</span>'
-        : '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Ativo</span>';
+      let badge;
+      if (isExpired) {
+        badge = '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-rose-500/15 text-rose-300 border border-rose-500/30">Expirado</span>';
+      } else if (acc.is_trial) {
+        badge = '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">Teste 6h</span>';
+      } else {
+        badge = '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-emerald-500/15 text-emerald-300 border border-emerald-500/30">Ativo</span>';
+      }
       return `
         <div class="bg-dark-900 border border-slate-800 rounded-2xl p-5 space-y-3">
           <div class="flex items-center justify-between gap-2">
@@ -215,12 +252,13 @@
       box.textContent = 'Consultando servidor Xtream...';
       try {
         const res = await fetch('/api/accounts/' + accId + '/status');
-        const data = await res.json();
+        const data = await parseJsonSafe(res);
         if (!data.ok) {
-          box.innerHTML = `<span class="text-rose-400">${esc(data.error)}</span>`;
+          box.innerHTML = `<span class="text-rose-400">${esc(data.error || 'Falha ao consultar status.')}</span>`;
           return;
         }
-        box.innerHTML = `🟢 <b>${esc(data.status)}</b> • Conexões: <code>${esc(data.active_cons)}/${esc(data.max_connections)}</code> • Expira servidor: ${esc(data.expires_label)}`;
+        const dot = data.auth_ok ? '🟢' : '🔴';
+        box.innerHTML = `${dot} <b>${esc(data.status)}</b> • Conexões: <code>${esc(data.active_cons)}/${esc(data.max_connections)}</code> • Expira servidor: ${esc(data.expires_label)}`;
       } catch (e) {
         box.innerHTML = '<span class="text-rose-400">Erro de rede ao consultar status.</span>';
       }
@@ -287,7 +325,7 @@
             password: document.getElementById('userPassInput').value
           })
         });
-        const data = await res.json();
+        const data = await parseJsonSafe(res);
         if (!res.ok || !data.ok) {
           errEl.textContent = data.error || 'Falha ao autenticar.';
           errEl.classList.remove('hidden');
@@ -301,8 +339,12 @@
     });
 
     document.getElementById('btnLogout').addEventListener('click', async () => {
-      await fetch('/api/logout', { method: 'POST' });
-      await refreshSession();
+      try {
+        await fetch('/api/logout', { method: 'POST' });
+      } finally {
+        window.__accountsMap = {};
+        await refreshSession();
+      }
     });
 
     loadPublicInfo();

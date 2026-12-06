@@ -3,6 +3,7 @@ import binascii
 import io
 import logging
 import re
+import unicodedata
 from dataclasses import dataclass
 
 import httpx
@@ -41,7 +42,8 @@ def crc16_ccitt(payload: str) -> str:
 
 
 def _sanitize_ascii(value: str, fallback: str, max_len: int) -> str:
-    cleaned = re.sub(r"[^A-Za-z0-9 ]", "", value or "").strip().upper()
+    ascii_val = unicodedata.normalize("NFKD", value or "").encode("ascii", "ignore").decode("ascii")
+    cleaned = re.sub(r"[^A-Za-z0-9 ]", "", ascii_val).strip().upper()
     return (cleaned or fallback)[:max_len]
 
 
@@ -128,11 +130,14 @@ async def create_pix_charge(
                 resp = await client.post(endpoint, json=payload, headers=headers)
                 resp.raise_for_status()
                 data = resp.json()
-            qr_text = data.get("qr_code", "")
+            qr_text = str(data.get("qr_code") or "").strip()
+            ext_id = str(data.get("id") or "").strip()
+            if not qr_text or not ext_id:
+                raise ValueError("Resposta PushinPay sem id ou qr_code")
             png = build_pix_qr_png(qr_text, data.get("qr_code_base64"))
             return PixChargeResult(
                 provider="PUSHINPAY",
-                external_id=str(data.get("id", external_ref)),
+                external_id=ext_id,
                 pix_code=qr_text,
                 qr_png_bytes=png,
                 mode="PUSHINPAY",
@@ -180,18 +185,22 @@ async def check_pushinpay_payment(
     api_url = (
         pushinpay_api_url if pushinpay_api_url is not None else settings.PUSHINPAY_API_URL
     ).strip()
-    if not token:
+    if not token or token.startswith("pushinpay_token_placeholder"):
         return "unknown"
     endpoint = f"{api_url.rstrip('/')}/api/transactions/{payment_id}"
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
     }
-    async with httpx.AsyncClient(timeout=15.0) as client:
-        resp = await client.get(endpoint, headers=headers)
-        resp.raise_for_status()
-        data = resp.json()
-    return str(data.get("status", "unknown")).lower()
+    try:
+        async with httpx.AsyncClient(timeout=15.0) as client:
+            resp = await client.get(endpoint, headers=headers)
+            resp.raise_for_status()
+            data = resp.json()
+        return str(data.get("status", "unknown")).lower()
+    except Exception as exc:
+        logger.warning("Erro ao consultar transação %s na PushinPay: %s", payment_id, exc)
+        return "unknown"
 
 
 async def test_pushinpay_connection(
@@ -211,8 +220,13 @@ async def test_pushinpay_connection(
             resp = await client.get(endpoint, headers=headers)
         if resp.status_code in (401, 403):
             return False, f"Token rejeitado pela PushinPay (HTTP {resp.status_code})."
-        if resp.status_code in (200, 404, 422):
+        if resp.status_code in (200, 422):
             return True, f"Conexão autenticada na PushinPay (HTTP {resp.status_code})."
+        if resp.status_code == 404:
+            content_type = resp.headers.get("content-type", "").lower()
+            if "json" in content_type:
+                return True, "Conexão autenticada na PushinPay (HTTP 404)."
+            return False, "URL retornou 404 não-JSON (verifique PUSHINPAY_API_URL)."
         return False, f"Resposta inesperada da PushinPay (HTTP {resp.status_code})."
     except Exception as exc:
         return False, f"Erro ao contatar PushinPay: {exc}"

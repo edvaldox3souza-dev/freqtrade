@@ -119,7 +119,11 @@ async def set_user_web_credentials(
 
     user.web_login = norm_login
     user.web_password_hash = hash_password(raw_password)
-    await session.commit()
+    try:
+        await session.commit()
+    except Exception:
+        await session.rollback()
+        return False, "Este login já está em uso por outra conta. Escolha outro."
     await session.refresh(user)
     return True, norm_login
 
@@ -163,12 +167,20 @@ async def authenticate_portal_user(
             return False, "Esta conta está bloqueada. Procure o suporte.", None
         return True, "Autenticado com login web.", user
 
-    # Portal Usuário Comum: 2) fallback com login/senha da conta IPTV já recebida no Telegram
+    # Portal Usuário Comum: 2) fallback com login/senha apenas de conta IPTV pessoal
+    # (exclui clientes gerados por revendedor: client_label preenchido sem assigned_order_id)
     accounts = (
         (
             await session.execute(
                 select(IPTVAccount)
-                .where(IPTVAccount.username == clean_raw, IPTVAccount.is_used.is_(True))
+                .where(
+                    IPTVAccount.username == clean_raw,
+                    IPTVAccount.is_used.is_(True),
+                    (
+                        IPTVAccount.client_label.is_(None)
+                        | IPTVAccount.assigned_order_id.is_not(None)
+                    ),
+                )
                 .order_by(IPTVAccount.id.desc())
             )
         )

@@ -1,4 +1,5 @@
 import logging
+from datetime import UTC, datetime
 from pathlib import Path
 
 from aiogram import Bot
@@ -44,6 +45,15 @@ async def _get_authenticated_context(request: web.Request) -> tuple[User, Portal
     return user, role
 
 
+def _iso_utc(dt: datetime | None) -> str | None:
+    """Normaliza datetimes naive (SQLite) ou aware (Postgres) para ISO-8601 UTC."""
+    if dt is None:
+        return None
+    if dt.tzinfo is None:
+        return dt.replace(tzinfo=UTC).isoformat()
+    return dt.astimezone(UTC).isoformat()
+
+
 def _serialize_account(acc: IPTVAccount) -> dict:
     return {
         "id": acc.id,
@@ -55,8 +65,8 @@ def _serialize_account(acc: IPTVAccount) -> dict:
         "max_connections": acc.max_connections,
         "is_trial": acc.is_trial,
         "client_label": acc.client_label or "",
-        "expires_at": acc.expires_at.isoformat() if acc.expires_at else None,
-        "created_at": acc.created_at.isoformat() if acc.created_at else None,
+        "expires_at": _iso_utc(acc.expires_at),
+        "created_at": _iso_utc(acc.created_at),
     }
 
 
@@ -145,7 +155,7 @@ async def login_handler(request: web.Request) -> web.Response:
         )
 
     if not ok or user is None:
-        status_code = 403 if "Revendedor" in msg else 401
+        status_code = 403 if ("Revendedor" in msg or "bloqueada" in msg) else 401
         return web.json_response({"ok": False, "error": msg}, status=status_code)
 
     token = sign_session_token(user.id, portal)  # type: ignore[arg-type]
@@ -165,7 +175,8 @@ async def login_handler(request: web.Request) -> web.Response:
 
 async def logout_handler(request: web.Request) -> web.Response:
     resp = web.json_response({"ok": True})
-    resp.del_cookie(SESSION_COOKIE, path="/")
+    is_https = request.secure or request.headers.get("X-Forwarded-Proto", "").lower() == "https"
+    resp.del_cookie(SESSION_COOKIE, path="/", secure=is_https)
     return resp
 
 
@@ -186,16 +197,31 @@ async def me_handler(request: web.Request) -> web.Response:
     user, role = ctx
 
     async with get_session() as session:
-        accounts = list(
-            (
-                await session.execute(
-                    select(IPTVAccount)
-                    .where(IPTVAccount.assigned_user_id == user.id)
-                    .order_by(IPTVAccount.id.desc())
-                    .limit(50)
+        if role == "reseller":
+            acct_query = (
+                select(IPTVAccount)
+                .where(
+                    IPTVAccount.assigned_user_id == user.id,
+                    IPTVAccount.client_label.is_not(None),
+                    IPTVAccount.assigned_order_id.is_(None),
                 )
-            ).scalars()
-        )
+                .order_by(IPTVAccount.id.desc())
+                .limit(50)
+            )
+        else:
+            acct_query = (
+                select(IPTVAccount)
+                .where(
+                    IPTVAccount.assigned_user_id == user.id,
+                    (
+                        IPTVAccount.client_label.is_(None)
+                        | IPTVAccount.assigned_order_id.is_not(None)
+                    ),
+                )
+                .order_by(IPTVAccount.id.desc())
+                .limit(50)
+            )
+        accounts = list((await session.execute(acct_query)).scalars())
         orders = list(
             (
                 await session.execute(
@@ -208,7 +234,7 @@ async def me_handler(request: web.Request) -> web.Response:
         )
 
     if role == "reseller":
-        reseller_clients = [_serialize_account(a) for a in accounts if a.client_label]
+        reseller_clients = [_serialize_account(a) for a in accounts]
         return web.json_response(
             {
                 "ok": True,
@@ -231,7 +257,7 @@ async def me_handler(request: web.Request) -> web.Response:
                         "amount_cents": o.amount_cents,
                         "status": o.status,
                         "delivered_summary": o.delivered_summary or "",
-                        "created_at": o.created_at.isoformat() if o.created_at else None,
+                        "created_at": _iso_utc(o.created_at),
                     }
                     for o in orders
                 ],
@@ -260,7 +286,7 @@ async def me_handler(request: web.Request) -> web.Response:
                     "amount_cents": o.amount_cents,
                     "status": o.status,
                     "delivered_summary": o.delivered_summary or "",
-                    "created_at": o.created_at.isoformat() if o.created_at else None,
+                    "created_at": _iso_utc(o.created_at),
                 }
                 for o in orders
             ],
@@ -273,25 +299,30 @@ async def account_status_handler(request: web.Request) -> web.Response:
     ctx = await _get_authenticated_context(request)
     if not ctx:
         return web.json_response({"ok": False, "error": "Não autenticado."}, status=401)
-    user, _ = ctx
+    user, role = ctx
     raw_id = request.match_info.get("account_id", "")
-    if not raw_id.isdigit():
+    if not (raw_id.isascii() and raw_id.isdecimal()):
         return web.json_response({"ok": False, "error": "ID inválido."}, status=400)
     account_id = int(raw_id)
 
     async with get_session() as session:
-        acc = (
-            await session.execute(
-                select(IPTVAccount).where(
-                    IPTVAccount.id == account_id,
-                    IPTVAccount.assigned_user_id == user.id,
-                )
+        query = select(IPTVAccount).where(
+            IPTVAccount.id == account_id,
+            IPTVAccount.assigned_user_id == user.id,
+        )
+        if role == "user":
+            query = query.where(
+                IPTVAccount.client_label.is_(None) | IPTVAccount.assigned_order_id.is_not(None)
             )
-        ).scalar_one_or_none()
+        acc = (await session.execute(query)).scalar_one_or_none()
     if not acc:
         return web.json_response({"ok": False, "error": "Acesso não encontrado."}, status=404)
 
-    st = await get_player_status(acc.host, acc.username, acc.password)
+    try:
+        st = await get_player_status(acc.host, acc.username, acc.password)
+    except Exception as exc:
+        logger.warning("Erro ao consultar player_api para conta #%s: %s", account_id, exc)
+        st = None
     if not st:
         return web.json_response(
             {"ok": False, "error": "Servidor IPTV não respondeu ao player_api.php agora."},
@@ -400,6 +431,21 @@ async def pushinpay_webhook_handler(request: web.Request) -> web.Response:
         if live_status not in _PAID_STATUSES:
             return web.json_response({"ok": True, "ignored": f"status_{live_status}"})
 
+        raw_value = body.get("value") if body.get("value") is not None else nested.get("value")
+        if raw_value is not None and str(raw_value).strip().isdecimal():
+            paid_cents = int(str(raw_value).strip())
+            if paid_cents < order.amount_cents:
+                logger.warning(
+                    "Webhook PushinPay %s com valor divergente (pago=%s, esperado=%s).",
+                    payment_id,
+                    paid_cents,
+                    order.amount_cents,
+                )
+                return web.json_response(
+                    {"ok": False, "error": "amount_mismatch"},
+                    status=400,
+                )
+
         ok, confirmed_order, account, msg = await confirm_order_payment(session, order.id)
         buyer_tg_id = None
         if confirmed_order:
@@ -427,10 +473,26 @@ async def pushinpay_webhook_handler(request: web.Request) -> web.Response:
                     f"{html_decoration.quote(msg)}",
                     reply_markup=back_home_keyboard(),
                 )
+                if confirmed_order.order_type == "PLAN" and settings.ADMIN_TELEGRAM_ID:
+                    try:
+                        await bot.send_message(
+                            settings.ADMIN_TELEGRAM_ID,
+                            f"📦 <b>PIX Pago (Webhook) com Estoque Zerado</b>\n"
+                            f"Pedido #{confirmed_order.id} aguardando entrega manual.\n"
+                            f"Use:\n<code>/entregar {confirmed_order.id} host|usuario|senha</code>",
+                        )
+                    except Exception as admin_exc:
+                        logger.warning(
+                            "Erro ao notificar admin sobre delivery_pending #%s: %s",
+                            confirmed_order.id,
+                            admin_exc,
+                        )
         except Exception as exc:
             logger.warning("Erro ao notificar usuário %s após webhook PIX: %s", buyer_tg_id, exc)
 
-    return web.json_response({"ok": True, "confirmed": ok, "message": msg})
+    if not ok:
+        return web.json_response({"ok": False, "confirmed": False, "message": msg}, status=409)
+    return web.json_response({"ok": True, "confirmed": True, "message": msg})
 
 
 def register_portal_routes(app: web.Application) -> None:

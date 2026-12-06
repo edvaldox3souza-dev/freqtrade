@@ -132,3 +132,22 @@ async def test_free_trial_once_per_user_under_concurrency(tmp_path):
         assert len(used_accounts) == 1
 
     await engine.dispose()
+
+
+async def test_stock_isolation_between_paid_and_trial(db_session):
+    from bot.services.iptv_service import allocate_stock_account
+
+    await add_stock_accounts_bulk(
+        db_session,
+        "http://dns.br:8080|only_trial|p1",
+        is_trial=True,
+    )
+    user = await get_or_create_user(
+        db_session, telegram_id=5005, username="paidbuyer", full_name="Comprador Pago"
+    )
+    # Não deve consumir conta trial ao alocar acesso pago
+    acc_paid = await allocate_stock_account(
+        db_session, user_id=user.id, order_id=None, duration_days=30, is_trial=False
+    )
+    assert acc_paid is None
+    assert await count_available_stock(db_session) == 1

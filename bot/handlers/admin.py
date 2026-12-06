@@ -181,14 +181,50 @@ async def cb_admin_order_decision(query: CallbackQuery, callback_data: AdminOrde
 
     if callback_data.action == "reject":
         async with get_session() as session:
-            await session.execute(
+            upd = await session.execute(
                 update(Order)
-                .where(Order.id == callback_data.order_id, Order.status != "PAID")
+                .where(
+                    Order.id == callback_data.order_id,
+                    Order.status.in_(["PENDING", "WAITING_ADMIN"]),
+                )
                 .values(status="CANCELLED")
             )
             await session.commit()
+            if upd.rowcount != 1:
+                await query.answer(
+                    f"Pedido #{callback_data.order_id} já foi pago ou cancelado.",
+                    show_alert=True,
+                )
+                return
+            rejected_order = (
+                await session.execute(select(Order).where(Order.id == callback_data.order_id))
+            ).scalar_one_or_none()
+            buyer_tg_id = None
+            if rejected_order:
+                buyer = (
+                    await session.execute(select(User).where(User.id == rejected_order.user_id))
+                ).scalar_one_or_none()
+                buyer_tg_id = buyer.telegram_id if buyer else None
+
+        if buyer_tg_id and query.bot:
+            try:
+                await query.bot.send_message(
+                    buyer_tg_id,
+                    f"❌ <b>Pedido #{callback_data.order_id} Recusado</b>\n"
+                    "━━━━━━━━━━━━━━━━━━━━━━\n"
+                    "O pagamento não foi confirmado pelo administrador. "
+                    "Caso tenha pago, entre em contato com o suporte.",
+                    reply_markup=back_home_keyboard(),
+                )
+            except Exception as exc:
+                logger.warning("Erro ao notificar recusa para %s: %s", buyer_tg_id, exc)
+
         await query.answer(f"Pedido #{callback_data.order_id} recusado.", show_alert=True)
         await _render_admin_home(query)
+        return
+
+    if callback_data.action != "approve":
+        await query.answer("Ação desconhecida.", show_alert=True)
         return
 
     async with get_session() as session:
@@ -240,20 +276,25 @@ async def cb_admin_stock_start(query: CallbackQuery, state: FSMContext) -> None:
         "Envie uma ou mais linhas (1 conta por linha) no formato:\n"
         "<code>http://servidor.com:8080|usuario|senha</code>\n"
         "ou cole a URL M3U completa:\n"
-        "<code>http://servidor.com:8080/get.php?username=u&password=p</code>",
-        back_home_keyboard(),
+        "<code>http://servidor.com:8080/get.php?username=u&password=p</code>\n\n"
+        "<i>Envie /cancel para cancelar.</i>",
+        admin_home_keyboard(),
     )
 
 
-@router.message(AdminStates.waiting_stock_lines)
+@router.message(AdminStates.waiting_stock_lines, F.text == "/cancel")
+async def msg_admin_stock_cancel(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    await state.clear()
+    await _render_admin_home(message)
+
+
+@router.message(AdminStates.waiting_stock_lines, F.text, ~F.text.startswith("/"))
 async def msg_admin_stock_lines(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
     raw = (message.text or "").strip()
-    if raw == "/cancel":
-        await state.clear()
-        await _render_admin_home(message)
-        return
     if not raw:
         await message.answer("⚠️ Envie ao menos uma linha válida ou /cancel.")
         return
@@ -273,12 +314,13 @@ async def msg_admin_stock_lines(message: Message, state: FSMContext) -> None:
 
 
 @router.message(Command("entregar"))
-async def cmd_manual_deliver(message: Message) -> None:
+async def cmd_manual_deliver(message: Message, state: FSMContext) -> None:
     """Uso: /entregar <order_id> <host|user|pass ou URL M3U>"""
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
+    await state.clear()
     parts = (message.text or "").split(maxsplit=2)
-    if len(parts) < 3 or not parts[1].isdigit():
+    if len(parts) < 3 or not (parts[1].isascii() and parts[1].isdecimal()):
         await message.answer("Uso: <code>/entregar 12 http://dns:8080|usuario|senha</code>")
         return
 
@@ -301,6 +343,15 @@ async def cmd_manual_deliver(message: Message) -> None:
                 "Aprove pelo botão em /admin -> Pedidos Pendentes."
             )
             return
+        if order.status == "CANCELLED":
+            await message.answer(f"⚠️ O pedido #{order_id} está CANCELADO e não pode ser entregue.")
+            return
+        if order.status == "PAID" and not order.delivery_pending:
+            await message.answer(
+                f"⚠️ O pedido #{order_id} já foi entregue anteriormente "
+                f"({html_decoration.quote(order.delivered_summary or 'já concluído')})."
+            )
+            return
 
         now = datetime.now(UTC)
         if order.order_type == "TRIAL":
@@ -320,16 +371,16 @@ async def cmd_manual_deliver(message: Message) -> None:
 
         buyer = (await session.execute(select(User).where(User.id == order.user_id))).scalar_one()
         account = IPTVAccount(
-            host=parsed["host"] or "",
-            username=parsed["username"] or "",
-            password=parsed["password"] or "",
+            host=(parsed["host"] or "")[:255],
+            username=(parsed["username"] or "")[:128],
+            password=(parsed["password"] or "")[:128],
             m3u_url=parsed["m3u_url"],
             max_connections=screens,
             is_trial=(order.order_type == "TRIAL"),
             is_used=True,
             assigned_user_id=buyer.id,
             assigned_order_id=order.id,
-            client_label=buyer.full_name,
+            client_label=None,
             expires_at=expires_at,
         )
         session.add(account)
@@ -362,20 +413,24 @@ async def cb_admin_broadcast_start(query: CallbackQuery, state: FSMContext) -> N
         "📢 <b>Enviar Broadcast</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
         "Digite a mensagem de aviso/promoção para enviar a todos os usuários ativos.\n"
-        "<i>(Envio seguro limitado a 25 msgs/s).</i>",
-        back_home_keyboard(),
+        "<i>(Envio seguro limitado a 25 msgs/s. Envie /cancel para cancelar).</i>",
+        admin_home_keyboard(),
     )
 
 
-@router.message(AdminStates.waiting_broadcast_text)
+@router.message(AdminStates.waiting_broadcast_text, F.text == "/cancel")
+async def msg_admin_broadcast_cancel(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    await state.clear()
+    await _render_admin_home(message)
+
+
+@router.message(AdminStates.waiting_broadcast_text, F.text, ~F.text.startswith("/"))
 async def msg_admin_broadcast_send(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
     text = (message.text or "").strip()
-    if text == "/cancel":
-        await state.clear()
-        await _render_admin_home(message)
-        return
     if not text:
         await message.answer("⚠️ Mensagem vazia ou envie /cancel.")
         return
@@ -480,14 +535,21 @@ async def cb_admin_set_pushinpay(query: CallbackQuery, state: FSMContext) -> Non
     )
 
 
-@router.message(AdminStates.waiting_pushinpay_token)
+@router.message(AdminStates.waiting_pushinpay_token, F.text == "/cancel")
+async def msg_admin_pushinpay_cancel(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    await state.clear()
+    await _render_pix_config(message)
+
+
+@router.message(AdminStates.waiting_pushinpay_token, F.text, ~F.text.startswith("/"))
 async def msg_admin_pushinpay_token(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
     raw = (message.text or "").strip()
-    if raw == "/cancel":
-        await state.clear()
-        await _render_pix_config(message)
+    if not raw:
+        await message.answer("⚠️ Token vazio. Envie o token, <code>limpar</code> ou /cancel.")
         return
 
     val = "" if raw.lower() == "limpar" else raw
@@ -518,14 +580,21 @@ async def cb_admin_set_pix_key(query: CallbackQuery, state: FSMContext) -> None:
     )
 
 
-@router.message(AdminStates.waiting_pix_key)
+@router.message(AdminStates.waiting_pix_key, F.text == "/cancel")
+async def msg_admin_pix_key_cancel(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    await state.clear()
+    await _render_pix_config(message)
+
+
+@router.message(AdminStates.waiting_pix_key, F.text, ~F.text.startswith("/"))
 async def msg_admin_pix_key(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
     raw = (message.text or "").strip()
-    if raw == "/cancel":
-        await state.clear()
-        await _render_pix_config(message)
+    if not raw:
+        await message.answer("⚠️ Chave PIX vazia. Envie a chave, <code>limpar</code> ou /cancel.")
         return
 
     val = "" if raw.lower() == "limpar" else raw
@@ -578,28 +647,36 @@ async def cb_admin_resellers(query: CallbackQuery, state: FSMContext) -> None:
         "<code>TELEGRAM_ID QUANTIDADE</code> (ex: <code>1560345442 10</code>)\n"
         "<i>Envie /cancel para voltar.</i>"
     )
-    await safe_edit_or_send(query, "\n".join(lines), back_home_keyboard())
+    await safe_edit_or_send(query, "\n".join(lines), admin_home_keyboard())
 
 
-@router.message(AdminStates.waiting_reseller_credits)
+@router.message(AdminStates.waiting_reseller_credits, F.text == "/cancel")
+async def msg_admin_reseller_credits_cancel(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    await state.clear()
+    await _render_admin_home(message)
+
+
+@router.message(AdminStates.waiting_reseller_credits, F.text, ~F.text.startswith("/"))
 async def msg_admin_reseller_credits(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
     raw = (message.text or "").strip()
-    if raw == "/cancel":
-        await state.clear()
-        await _render_admin_home(message)
-        return
     parts = raw.split()
-    if len(parts) != 2 or not parts[0].lstrip("-").isdigit() or not parts[1].lstrip("-").isdigit():
+    if (
+        len(parts) != 2
+        or not (parts[0].isascii() and parts[0].isdecimal())
+        or not (parts[1].isascii() and parts[1].isdecimal())
+    ):
         await message.answer(
             "⚠️ Use o formato: <code>TELEGRAM_ID QUANTIDADE</code> (ex: <code>1560345442 10</code>)"
         )
         return
     tg_id = int(parts[0])
     qty = int(parts[1])
-    if qty <= 0 or qty > 10000:
-        await message.answer("⚠️ Informe uma quantidade positiva entre 1 e 10000.")
+    if tg_id <= 0 or qty <= 0 or qty > 10000:
+        await message.answer("⚠️ Informe um TELEGRAM_ID válido (> 0) e quantidade entre 1 e 10000.")
         return
 
     async with get_session() as session:

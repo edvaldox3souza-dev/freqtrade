@@ -219,3 +219,45 @@ async def test_web_portal_endpoints_and_pushinpay_webhook(tmp_path, monkeypatch)
         assert rev_refreshed.reseller_credits == 4
 
     await engine.dispose()
+
+
+async def test_reseller_client_iptv_cannot_login_as_reseller_and_xtream_malformed(db_session):
+    from bot.services.iptv_service import add_stock_accounts_bulk, generate_reseller_access
+    from bot.services.xtream_service import get_player_status
+
+    await add_stock_accounts_bulk(db_session, "http://dns.br:8080|cli_rev_1|pass_rev_1")
+    reseller = await get_or_create_user(
+        db_session, telegram_id=9009, username="rev_isol", full_name="Revendedor Isolado"
+    )
+    reseller.is_reseller = True
+    reseller.reseller_credits = 2
+    await db_session.commit()
+
+    ok, _, acc = await generate_reseller_access(db_session, reseller, client_label="Cliente Final")
+    assert ok is True and acc is not None
+
+    # Cliente gerado por revendedor NÃO deve autenticar como revendedor em '/'
+    leaked, _, _ = await authenticate_portal_user(db_session, "user", "cli_rev_1", "pass_rev_1")
+    assert leaked is False
+
+    # Xtream com auth=None não deve levantar TypeError
+    class BadResp:
+        status_code = 200
+
+        def json(self):
+            return {"user_info": {"auth": None, "status": "Disabled"}}
+
+    class BadClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, *args, **kwargs):
+            return BadResp()
+
+    with patch("bot.services.xtream_service.httpx.AsyncClient", return_value=BadClient()):
+        st = await get_player_status("https://dispatcharr.go.altare.global", "u", "p")
+    assert st is not None
+    assert st.auth_ok is False

@@ -197,16 +197,20 @@ async def cb_web_set_start(query: CallbackQuery, state: FSMContext) -> None:
     )
 
 
-@router.message(WebAuthStates.waiting_credentials)
+@router.message(WebAuthStates.waiting_credentials, F.text == "/cancel")
+async def msg_web_set_cancel(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    u = message.from_user
+    if u:
+        await _render_web_auth(message, u.id, u.username, u.full_name)
+
+
+@router.message(WebAuthStates.waiting_credentials, F.text, ~F.text.startswith("/"))
 async def msg_web_set_credentials(message: Message, state: FSMContext) -> None:
     u = message.from_user
     if not u:
         return
     raw = (message.text or "").strip()
-    if raw == "/cancel":
-        await state.clear()
-        await _render_web_auth(message, u.id, u.username, u.full_name)
-        return
 
     parts = raw.split(maxsplit=1)
     if len(parts) != 2:

@@ -148,6 +148,9 @@ async def cb_check_order_pix(query: CallbackQuery, callback_data: OrderCheckCb) 
         if order.status == "PAID":
             await query.answer("Este pedido já foi confirmado!", show_alert=True)
             return
+        if order.status == "CANCELLED":
+            await query.answer("Este pedido foi cancelado.", show_alert=True)
+            return
         if order.payment_provider != "PUSHINPAY" or not order.external_payment_id:
             await query.answer("Use o botão 'Já Paguei' para enviar para análise.", show_alert=True)
             return
@@ -181,6 +184,17 @@ async def cb_check_order_pix(query: CallbackQuery, callback_data: OrderCheckCb) 
     if account:
         await safe_edit_or_send(query, format_account_card(account), back_home_keyboard())
     else:
+        if order.order_type == "PLAN" and settings.ADMIN_TELEGRAM_ID and query.bot:
+            try:
+                await query.bot.send_message(
+                    settings.ADMIN_TELEGRAM_ID,
+                    f"📦 <b>PIX Pago com Estoque Zerado</b>\n"
+                    f"Pedido: <code>#{order.id}</code>\n"
+                    f"Cliente: {html_decoration.quote(u.full_name)} (<code>{u.id}</code>)\n"
+                    f"Use: <code>/entregar {order.id} host|usuario|senha</code>",
+                )
+            except Exception as exc:
+                logger.warning("Falha ao notificar admin sobre pedido #%s: %s", order.id, exc)
         safe_msg = html_decoration.quote(msg)
         await safe_edit_or_send(
             query,
@@ -210,13 +224,21 @@ async def cb_notify_admin_paid(query: CallbackQuery, callback_data: OrderNotifyA
         if order.status == "CANCELLED":
             await query.answer("Este pedido foi cancelado.", show_alert=True)
             return
+        if order.status == "WAITING_ADMIN":
+            await query.answer(
+                "Este pedido já está na fila de análise do administrador.", show_alert=True
+            )
+            return
 
-        await session.execute(
+        upd = await session.execute(
             update(Order)
             .where(Order.id == order.id, Order.status == "PENDING")
             .values(status="WAITING_ADMIN")
         )
         await session.commit()
+        if upd.rowcount != 1:
+            await query.answer("Este pedido já foi encaminhado para análise.", show_alert=True)
+            return
 
     if settings.ADMIN_TELEGRAM_ID and query.bot:
         admin_kb = InlineKeyboardMarkup(
@@ -267,7 +289,7 @@ async def cb_cancel_order(query: CallbackQuery, callback_data: OrderCancelCb) ->
         user = await get_or_create_user(
             session, telegram_id=u.id, username=u.username, full_name=u.full_name
         )
-        await session.execute(
+        res = await session.execute(
             update(Order)
             .where(
                 Order.id == callback_data.order_id,
@@ -277,6 +299,21 @@ async def cb_cancel_order(query: CallbackQuery, callback_data: OrderCancelCb) ->
             .values(status="CANCELLED")
         )
         await session.commit()
+        if res.rowcount != 1:
+            existing = (
+                await session.execute(
+                    select(Order).where(
+                        Order.id == callback_data.order_id, Order.user_id == user.id
+                    )
+                )
+            ).scalar_one_or_none()
+            if existing and existing.status == "PAID":
+                await query.answer(
+                    "Este pedido já foi pago e não pode ser cancelado.", show_alert=True
+                )
+            else:
+                await query.answer("Pedido já cancelado ou indisponível.", show_alert=True)
+            return
 
     await safe_edit_or_send(
         query,

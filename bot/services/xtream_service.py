@@ -39,22 +39,31 @@ async def get_player_status(host: str, username: str, password: str) -> XtreamUs
         logger.warning("Erro ao consultar player_api.php (%s): %s", clean_host, exc)
         return None
 
-    info = data.get("user_info") or {}
-    if not info:
+    try:
+        info = data.get("user_info") or {}
+        if not isinstance(info, dict) or not info:
+            return None
+
+        exp_raw = info.get("exp_date")
+        if exp_raw and str(exp_raw).isdecimal():
+            exp_dt = datetime.fromtimestamp(int(exp_raw), tz=UTC)
+            exp_label = exp_dt.strftime("%d/%m/%Y %H:%M UTC")
+        else:
+            exp_label = "Sem expiração definida"
+
+        raw_auth = info.get("auth", 0)
+        auth_ok = str(raw_auth).strip() == "1" or (isinstance(raw_auth, bool) and raw_auth)
+        formats_raw = info.get("allowed_output_formats") or []
+        formats = [str(f) for f in formats_raw] if isinstance(formats_raw, list) else []
+
+        return XtreamUserStatus(
+            auth_ok=auth_ok,
+            status=str(info.get("status", "Unknown")),
+            active_cons=str(info.get("active_cons", "0")),
+            max_connections=str(info.get("max_connections", "1")),
+            expires_label=exp_label,
+            formats=formats,
+        )
+    except Exception as exc:
+        logger.warning("Payload inválido de player_api.php (%s): %s", clean_host, exc)
         return None
-
-    exp_raw = info.get("exp_date")
-    if exp_raw and str(exp_raw).isdigit():
-        exp_dt = datetime.fromtimestamp(int(exp_raw), tz=UTC)
-        exp_label = exp_dt.strftime("%d/%m/%Y %H:%M UTC")
-    else:
-        exp_label = "Sem expiração definida"
-
-    return XtreamUserStatus(
-        auth_ok=int(info.get("auth", 0)) == 1,
-        status=str(info.get("status", "Unknown")),
-        active_cons=str(info.get("active_cons", "0")),
-        max_connections=str(info.get("max_connections", "1")),
-        expires_label=exp_label,
-        formats=[str(f) for f in (info.get("allowed_output_formats") or [])],
-    )

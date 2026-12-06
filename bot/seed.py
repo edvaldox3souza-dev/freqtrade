@@ -1,4 +1,5 @@
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.models import Plan, ResellerPackage
@@ -79,15 +80,24 @@ DEFAULT_RESELLER_PACKAGES = [
 
 
 async def ensure_seed_data(session: AsyncSession) -> None:
-    """Popula planos padrão e pacotes de revenda de forma idempotente."""
+    """Popula planos padrão e pacotes de revenda de forma idempotente e segura a corrida."""
+    changed = False
     existing_plans = (await session.execute(select(Plan.id).limit(1))).first()
     if not existing_plans:
         for item in DEFAULT_PLANS:
             session.add(Plan(**item))
+        changed = True
 
     existing_packs = (await session.execute(select(ResellerPackage.id).limit(1))).first()
     if not existing_packs:
         for item in DEFAULT_RESELLER_PACKAGES:
             session.add(ResellerPackage(**item))
+        changed = True
 
-    await session.commit()
+    if not changed:
+        return
+
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()

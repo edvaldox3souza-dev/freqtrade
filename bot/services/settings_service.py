@@ -1,6 +1,7 @@
 from dataclasses import dataclass
 
 from sqlalchemy import select
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.config import settings
@@ -50,6 +51,15 @@ async def set_dynamic_setting(session: AsyncSession, key: str, value: str) -> No
     ).scalar_one_or_none()
     if row is None:
         session.add(BotSetting(key=key, value=clean_val))
+        try:
+            await session.commit()
+            return
+        except IntegrityError:
+            await session.rollback()
+            row = (
+                await session.execute(select(BotSetting).where(BotSetting.key == key))
+            ).scalar_one()
+            row.value = clean_val
     else:
         row.value = clean_val
     await session.commit()
@@ -74,12 +84,18 @@ async def get_effective_pix_config(session: AsyncSession) -> EffectivePixConfig:
     ).scalars()
     db_map = {r.key: (r.value or "").strip() for r in rows}
 
+    def _resolve(key: str, env_default: str) -> str:
+        if key in db_map:
+            return db_map[key]
+        return env_default.strip()
+
     return EffectivePixConfig(
-        pushinpay_token=db_map.get(KEY_PUSHINPAY_TOKEN) or settings.PUSHINPAY_TOKEN.strip(),
+        pushinpay_token=_resolve(KEY_PUSHINPAY_TOKEN, settings.PUSHINPAY_TOKEN),
         pushinpay_api_url=(
-            db_map.get(KEY_PUSHINPAY_API_URL) or settings.PUSHINPAY_API_URL.strip()
+            _resolve(KEY_PUSHINPAY_API_URL, settings.PUSHINPAY_API_URL)
+            or settings.PUSHINPAY_API_URL.strip()
         ).rstrip("/"),
-        pix_key=db_map.get(KEY_PIX_KEY) or settings.PIX_KEY.strip(),
-        pix_receiver_name=db_map.get(KEY_PIX_RECEIVER_NAME) or settings.PIX_RECEIVER_NAME.strip(),
-        pix_city=db_map.get(KEY_PIX_CITY) or settings.PIX_CITY.strip(),
+        pix_key=_resolve(KEY_PIX_KEY, settings.PIX_KEY),
+        pix_receiver_name=_resolve(KEY_PIX_RECEIVER_NAME, settings.PIX_RECEIVER_NAME),
+        pix_city=_resolve(KEY_PIX_CITY, settings.PIX_CITY),
     )

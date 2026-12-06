@@ -110,6 +110,16 @@ async def cb_reseller_packs(query: CallbackQuery, callback_data: ResellerPackLis
             ).scalars()
         )
 
+    if not packs:
+        await safe_edit_or_send(
+            query,
+            "🎟️ <b>Pacotes de Créditos para Revenda</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "Nenhum pacote ativo disponível no momento.",
+            reseller_menu_keyboard(0),
+        )
+        return
+
     lines = [
         "🎟️ <b>Pacotes de Créditos para Revenda</b>",
         "━━━━━━━━━━━━━━━━━━━━━━",
@@ -185,17 +195,21 @@ async def cb_reseller_gen_start(query: CallbackQuery, state: FSMContext) -> None
     )
 
 
-@router.message(ResellerStates.waiting_client_name)
+@router.message(ResellerStates.waiting_client_name, F.text == "/cancel")
+async def msg_reseller_client_cancel(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    u = message.from_user
+    if u:
+        await _render_reseller_home(message, u.id, u.full_name, u.username)
+
+
+@router.message(ResellerStates.waiting_client_name, F.text, ~F.text.startswith("/"))
 async def msg_reseller_client_name(message: Message, state: FSMContext) -> None:
     client_label = (message.text or "").strip()
-    if client_label == "/cancel":
-        await state.clear()
-        u = message.from_user
-        if u:
-            await _render_reseller_home(message, u.id, u.full_name, u.username)
-        return
-    if not client_label or client_label.startswith("/"):
-        await message.answer("⚠️ Envie um nome válido para o cliente (ex: João Silva) ou /cancel.")
+    if len(client_label) < 2:
+        await message.answer(
+            "⚠️ Envie um nome válido com pelo menos 2 caracteres (ex: João Silva) ou /cancel."
+        )
         return
 
     u = message.from_user
@@ -240,6 +254,7 @@ async def cb_reseller_clients(query: CallbackQuery) -> None:
                     .where(
                         IPTVAccount.assigned_user_id == user.id,
                         IPTVAccount.client_label.is_not(None),
+                        IPTVAccount.assigned_order_id.is_(None),
                     )
                     .order_by(IPTVAccount.id.desc())
                     .limit(10)

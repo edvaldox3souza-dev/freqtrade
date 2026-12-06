@@ -3,6 +3,7 @@ from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
 
 from sqlalchemy import func, select, update
+from sqlalchemy.exc import IntegrityError
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.models import IPTVAccount, Order, User
@@ -34,9 +35,9 @@ def _parse_iptv_line(raw_line: str) -> dict[str, str | None] | None:
         if not username or not password:
             return None
         return {
-            "host": host,
-            "username": username,
-            "password": password,
+            "host": host[:255],
+            "username": username[:128],
+            "password": password[:128],
             "m3u_url": line,
         }
 
@@ -47,7 +48,7 @@ def _parse_iptv_line(raw_line: str) -> dict[str, str | None] | None:
     if len(parts) < 3 or not all(parts[:3]):
         return None
 
-    host, username, password = parts[0], parts[1], parts[2]
+    host, username, password = parts[0][:255], parts[1][:128], parts[2][:128]
     m3u_url = parts[3] if len(parts) > 3 and parts[3] else None
     if not m3u_url and host.startswith(("http://", "https://")):
         clean_host = host.rstrip("/")
@@ -68,16 +69,16 @@ async def get_or_create_user(
     username: str | None = None,
     full_name: str | None = None,
 ) -> User:
-    """Busca ou cria usuário de forma segura."""
+    """Busca ou cria usuário de forma segura contra corrida."""
     user = (
         await session.execute(select(User).where(User.telegram_id == telegram_id))
     ).scalar_one_or_none()
     if user:
         changed = False
-        if username is not None and user.username != username:
-            user.username = username
+        if username is not None and user.username != username[:64]:
+            user.username = username[:64]
             changed = True
-        if full_name and user.full_name != full_name:
+        if full_name and user.full_name != full_name[:128]:
             user.full_name = full_name[:128]
             changed = True
         if changed:
@@ -86,11 +87,18 @@ async def get_or_create_user(
 
     user = User(
         telegram_id=telegram_id,
-        username=username,
+        username=username[:64] if username else None,
         full_name=(full_name or "Cliente")[:128],
     )
     session.add(user)
-    await session.commit()
+    try:
+        await session.commit()
+    except IntegrityError:
+        await session.rollback()
+        existing = (
+            await session.execute(select(User).where(User.telegram_id == telegram_id))
+        ).scalar_one()
+        return existing
     await session.refresh(user)
     return user
 
@@ -140,52 +148,62 @@ async def allocate_stock_account(
     max_connections: int = 1,
 ) -> IPTVAccount | None:
     """
-    Aloca atomicamente uma conta livre do estoque ou provisiona automaticamente
-    no servidor Dispatcharr caso o estoque manual esteja vazio.
+    Aloca atomicamente uma conta livre do estoque compatível (trial vs pago) ou
+    provisiona no Dispatcharr. Não faz commit interno — o caller controla a transação.
     """
     now = datetime.now(UTC)
     expires_at = now + timedelta(days=duration_days, hours=duration_hours)
+    safe_label = client_label[:128] if client_label else None
 
-    candidates = (
-        (
-            await session.execute(
-                select(IPTVAccount.id)
-                .where(IPTVAccount.is_used.is_(False))
-                .order_by((IPTVAccount.is_trial == is_trial).desc(), IPTVAccount.id.asc())
-                .limit(5)
+    last_id = 0
+    while True:
+        candidates = (
+            (
+                await session.execute(
+                    select(IPTVAccount.id)
+                    .where(
+                        IPTVAccount.is_used.is_(False),
+                        IPTVAccount.is_trial.is_(is_trial),
+                        IPTVAccount.id > last_id,
+                    )
+                    .order_by(IPTVAccount.id.asc())
+                    .limit(20)
+                )
             )
+            .scalars()
+            .all()
         )
-        .scalars()
-        .all()
-    )
+        if not candidates:
+            break
 
-    for account_id in candidates:
-        res = await session.execute(
-            update(IPTVAccount)
-            .where(IPTVAccount.id == account_id, IPTVAccount.is_used.is_(False))
-            .values(
-                is_used=True,
-                assigned_user_id=user_id,
-                assigned_order_id=order_id,
-                client_label=client_label[:128] if client_label else None,
-                expires_at=expires_at,
-                max_connections=max_connections,
+        last_id = candidates[-1]
+        for account_id in candidates:
+            res = await session.execute(
+                update(IPTVAccount)
+                .where(IPTVAccount.id == account_id, IPTVAccount.is_used.is_(False))
+                .values(
+                    is_used=True,
+                    assigned_user_id=user_id,
+                    assigned_order_id=order_id,
+                    client_label=safe_label,
+                    expires_at=expires_at,
+                    max_connections=max_connections,
+                )
             )
-        )
-        if res.rowcount == 1:
-            await session.commit()
-            return (
-                await session.execute(select(IPTVAccount).where(IPTVAccount.id == account_id))
-            ).scalar_one()
+            if res.rowcount == 1:
+                await session.flush()
+                return (
+                    await session.execute(select(IPTVAccount).where(IPTVAccount.id == account_id))
+                ).scalar_one()
 
     # Fallback automático inteligente: cria conta real via API do Dispatcharr
     prefix = "trial" if is_trial else "iptv"
     prov = await provision_dispatcharr_user(prefix=prefix, max_connections=max_connections)
     if prov is not None:
         account = IPTVAccount(
-            host=prov.host,
-            username=prov.username,
-            password=prov.password,
+            host=prov.host[:255],
+            username=prov.username[:128],
+            password=prov.password[:128],
             m3u_url=prov.m3u_url,
             epg_url=prov.epg_url,
             provider="DISPATCHARR",
@@ -195,12 +213,11 @@ async def allocate_stock_account(
             is_used=True,
             assigned_user_id=user_id,
             assigned_order_id=order_id,
-            client_label=client_label[:128] if client_label else None,
+            client_label=safe_label,
             expires_at=expires_at,
         )
         session.add(account)
-        await session.commit()
-        await session.refresh(account)
+        await session.flush()
         return account
 
     return None
@@ -236,7 +253,7 @@ async def claim_free_trial(
         duration_days=0,
         duration_hours=6,
         is_trial=True,
-        client_label=user.full_name,
+        client_label=None,
         max_connections=1,
     )
     if account is None:
@@ -329,9 +346,60 @@ async def fetch_expired_trials_to_notify(
         )
         if res.rowcount == 1:
             if account.dispatcharr_user_id:
-                await delete_dispatcharr_user(account.dispatcharr_user_id)
+                deleted = await delete_dispatcharr_user(account.dispatcharr_user_id)
+                if deleted:
+                    await session.execute(
+                        update(IPTVAccount)
+                        .where(IPTVAccount.id == account.id)
+                        .values(dispatcharr_user_id=None)
+                    )
+                else:
+                    logger.warning(
+                        "Falha ao revogar trial #%s (dispatcharr_id=%s).",
+                        account.id,
+                        account.dispatcharr_user_id,
+                    )
             notifiable.append((account, tg_id, full_name))
 
     if notifiable:
         await session.commit()
     return notifiable
+
+
+async def revoke_expired_paid_accounts(session: AsyncSession) -> int:
+    """Revoga no Dispatcharr contas pagas vencidas que ainda possuam dispatcharr_user_id."""
+    now = datetime.now(UTC)
+    accounts = (
+        (
+            await session.execute(
+                select(IPTVAccount)
+                .where(
+                    IPTVAccount.is_trial.is_(False),
+                    IPTVAccount.is_used.is_(True),
+                    IPTVAccount.dispatcharr_user_id.is_not(None),
+                    IPTVAccount.expires_at.is_not(None),
+                    IPTVAccount.expires_at <= now,
+                )
+                .limit(20)
+            )
+        )
+        .scalars()
+        .all()
+    )
+    revoked = 0
+    for acc in accounts:
+        if not acc.dispatcharr_user_id:
+            continue
+        deleted = await delete_dispatcharr_user(acc.dispatcharr_user_id)
+        if deleted:
+            acc.dispatcharr_user_id = None
+            revoked += 1
+        else:
+            logger.warning(
+                "Falha ao revogar conta paga #%s (dispatcharr_id=%s).",
+                acc.id,
+                acc.dispatcharr_user_id,
+            )
+    if revoked:
+        await session.commit()
+    return revoked

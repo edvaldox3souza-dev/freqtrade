@@ -26,6 +26,13 @@ def _trunc(text: str, limit: int = 25) -> str:
     return text if len(text) <= limit else text[: limit - 1] + "…"
 
 
+def _is_telegram_safe_url(url: str) -> bool:
+    low = (url or "").strip().lower()
+    if not low.startswith(("https://", "http://")):
+        return False
+    return not any(h in low for h in ("//localhost", "//127.0.0.1", "//0.0.0.0"))
+
+
 def main_menu_keyboard(telegram_id: int) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = [
         [
@@ -171,7 +178,7 @@ def catalog_keyboard() -> InlineKeyboardMarkup:
 
 def subscriptions_keyboard(account_ids: list[int]) -> InlineKeyboardMarkup:
     rows: list[list[InlineKeyboardButton]] = []
-    for aid in account_ids[:3]:
+    for aid in account_ids[:5]:
         rows.append(
             [
                 InlineKeyboardButton(
@@ -220,18 +227,17 @@ def reseller_menu_keyboard(credits: int) -> InlineKeyboardMarkup:
                     callback_data=ResellerActionCb(action="clients").pack(),
                 )
             ],
-            [
-                InlineKeyboardButton(
-                    text="🌐 Portal Revenda",
-                    url=f"{settings.effective_website_url()}/revenda",
-                )
-            ],
-            [
-                InlineKeyboardButton(
-                    text="🏠 Menu Principal",
-                    callback_data=MenuCb(action="home").pack(),
-                )
-            ],
+        ]
+    )
+    rev_url = f"{settings.effective_website_url()}/revenda"
+    if _is_telegram_safe_url(rev_url):
+        rows.append([InlineKeyboardButton(text="🌐 Portal Revenda", url=rev_url)])
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="🏠 Menu Principal",
+                callback_data=MenuCb(action="home").pack(),
+            )
         ]
     )
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -345,9 +351,11 @@ def back_home_keyboard() -> InlineKeyboardMarkup:
 
 
 def web_auth_keyboard(website_url: str) -> InlineKeyboardMarkup:
-    return InlineKeyboardMarkup(
-        inline_keyboard=[
-            [InlineKeyboardButton(text="🌐 Abrir Website", url=website_url)],
+    rows: list[list[InlineKeyboardButton]] = []
+    if _is_telegram_safe_url(website_url):
+        rows.append([InlineKeyboardButton(text="🌐 Abrir Website", url=website_url)])
+    rows.extend(
+        [
             [
                 InlineKeyboardButton(
                     text="✏️ Definir Login/Senha",
@@ -362,6 +370,7 @@ def web_auth_keyboard(website_url: str) -> InlineKeyboardMarkup:
             ],
         ]
     )
+    return InlineKeyboardMarkup(inline_keyboard=rows)
 
 
 def admin_home_keyboard() -> InlineKeyboardMarkup:

@@ -2,6 +2,7 @@ import asyncio
 import contextlib
 import hashlib
 import logging
+import signal
 from datetime import UTC, datetime
 
 from aiogram import Bot, Dispatcher
@@ -19,7 +20,10 @@ from bot.database import AsyncSessionLocal, engine, init_db
 from bot.handlers import setup_routers
 from bot.middlewares import ThrottlingMiddleware
 from bot.seed import ensure_seed_data
-from bot.services.iptv_service import fetch_expired_trials_to_notify
+from bot.services.iptv_service import (
+    fetch_expired_trials_to_notify,
+    revoke_expired_paid_accounts,
+)
 from bot.services.keepalive import keepalive_service
 from bot.ui import back_home_keyboard
 from bot.web_portal import register_portal_routes
@@ -48,11 +52,14 @@ async def configure_bot_commands(bot: Bot) -> None:
 
 
 async def trial_expiry_watcher(bot: Bot) -> None:
-    """Notifica usuários quando o Teste Grátis 6h expira e revoga acesso temporário."""
+    """Notifica testes 6h vencidos e revoga contas expiradas (trial e pagas)."""
     while True:
         try:
             async with AsyncSessionLocal() as session:
                 expired = await fetch_expired_trials_to_notify(session)
+                revoked_paid = await revoke_expired_paid_accounts(session)
+                if revoked_paid:
+                    logger.info("Contas pagas expiradas revogadas no Dispatcharr: %s", revoked_paid)
 
             for _account, tg_id, full_name in expired:
                 safe_name = html_decoration.quote(full_name or "Cliente")
@@ -145,55 +152,51 @@ async def run_bot() -> None:
     site = web.TCPSite(runner, host=settings.HOST, port=settings.PORT)
     await site.start()
 
-    await configure_bot_commands(bot)
-    if settings.KEEPALIVE_ENABLED:
-        keepalive_service.start()
+    watcher_task: asyncio.Task[None] | None = None
+    try:
+        await configure_bot_commands(bot)
+        if settings.KEEPALIVE_ENABLED:
+            keepalive_service.start()
 
-    if mode == "webhook":
-        base_url = settings.effective_webhook_base_url()
-        webhook_url = f"{base_url}/webhook"
-        secret = _derive_webhook_secret()
-        await bot.set_webhook(
-            webhook_url,
-            secret_token=secret,
-            drop_pending_updates=settings.DROP_PENDING_UPDATES,
-        )
+        if mode == "webhook":
+            base_url = settings.effective_webhook_base_url()
+            webhook_url = f"{base_url}/webhook"
+            secret = _derive_webhook_secret()
+            await bot.set_webhook(
+                webhook_url,
+                secret_token=secret,
+                drop_pending_updates=settings.DROP_PENDING_UPDATES,
+            )
+            watcher_task = asyncio.create_task(trial_expiry_watcher(bot))
+            stop_event = asyncio.Event()
+            loop = asyncio.get_running_loop()
+            for sig in (signal.SIGINT, signal.SIGTERM):
+                with contextlib.suppress(NotImplementedError):
+                    loop.add_signal_handler(sig, stop_event.set)
+            logger.info(
+                "Brazil IPTV Bot (@%s) ONLINE em modo webhook (%s) na porta %s.",
+                settings.BOT_USERNAME,
+                webhook_url,
+                settings.PORT,
+            )
+            await stop_event.wait()
+            return
+
+        # Modo polling (local ou container com /health HTTP paralelo)
+        await bot.delete_webhook(drop_pending_updates=settings.DROP_PENDING_UPDATES)
         watcher_task = asyncio.create_task(trial_expiry_watcher(bot))
         logger.info(
-            "Brazil IPTV Bot (@%s) ONLINE em modo webhook (%s) na porta %s.",
+            "Brazil IPTV Bot (@%s) ONLINE em modo polling + /health na porta %s.",
             settings.BOT_USERNAME,
-            webhook_url,
             settings.PORT,
         )
-        try:
-            await asyncio.Event().wait()
-        finally:
-            await keepalive_service.stop()
-            watcher_task.cancel()
-            with contextlib.suppress(asyncio.CancelledError):
-                await watcher_task
-            await runner.cleanup()
-            await bot.session.close()
-            await engine.dispose()
-            logger.info("Recursos encerrados com segurança.")
-        return
-
-    # Modo polling (local ou container com /health HTTP paralelo)
-    await bot.delete_webhook(drop_pending_updates=settings.DROP_PENDING_UPDATES)
-    watcher_task = asyncio.create_task(trial_expiry_watcher(bot))
-    logger.info(
-        "Brazil IPTV Bot (@%s) ONLINE em modo polling + /health na porta %s.",
-        settings.BOT_USERNAME,
-        settings.PORT,
-    )
-    try:
         await dp.start_polling(bot)
     finally:
         await keepalive_service.stop()
-        watcher_task.cancel()
-        with contextlib.suppress(asyncio.CancelledError):
-            await watcher_task
-        await dp.stop_polling()
+        if watcher_task is not None:
+            watcher_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watcher_task
         await runner.cleanup()
         await bot.session.close()
         await engine.dispose()
