@@ -188,8 +188,14 @@ async def cb_reseller_gen_start(query: CallbackQuery, state: FSMContext) -> None
 @router.message(ResellerStates.waiting_client_name)
 async def msg_reseller_client_name(message: Message, state: FSMContext) -> None:
     client_label = (message.text or "").strip()
+    if client_label == "/cancel":
+        await state.clear()
+        u = message.from_user
+        if u:
+            await _render_reseller_home(message, u.id, u.full_name, u.username)
+        return
     if not client_label or client_label.startswith("/"):
-        await message.answer("⚠️ Envie um nome válido para o cliente (ex: João Silva).")
+        await message.answer("⚠️ Envie um nome válido para o cliente (ex: João Silva) ou /cancel.")
         return
 
     u = message.from_user

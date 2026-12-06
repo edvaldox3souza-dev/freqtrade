@@ -3,7 +3,7 @@
 <head>
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
-  <title>Brazil IPTV — Portal do Cliente &amp; Revendedor</title>
+  <title>Brazil IPTV — WebPainel do Cliente</title>
   <script src="https://cdn.tailwindcss.com"></script>
   <script>
     tailwind.config = {
@@ -21,14 +21,14 @@
 </head>
 <body class="bg-dark-950 text-slate-100 min-h-screen flex flex-col antialiased">
   <header class="sticky top-0 z-30 border-b border-slate-800/80 bg-dark-950/90 backdrop-blur">
-    <div class="max-w-6xl mx-auto px-4 h-16 flex items-center justify-between">
+    <div class="max-w-5xl mx-auto px-4 h-16 flex items-center justify-between">
       <div class="flex items-center gap-3">
         <div class="w-10 h-10 rounded-xl bg-gradient-to-tr from-emerald-600 to-teal-400 flex items-center justify-center font-black text-slate-950 text-lg">
           TV
         </div>
         <div>
           <div class="font-extrabold text-base sm:text-lg text-white flex items-center gap-2">
-            Brazil IPTV <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">Portal Oficial</span>
+            Brazil IPTV <span class="text-[11px] font-semibold px-2 py-0.5 rounded-full bg-emerald-500/15 text-emerald-400 border border-emerald-500/30">WebPainel</span>
           </div>
           <div class="text-xs text-slate-400" id="botTag">@BrazilIPTVBot</div>
         </div>
@@ -45,90 +45,51 @@
     </div>
   </header>
 
-  <main class="flex-1 max-w-6xl w-full mx-auto px-4 py-8">
-    <!-- VISÃO DESLOGADA: Login separado Usuário Comum x Revendedor -->
+  <main class="flex-1 max-w-5xl w-full mx-auto px-4 py-8">
     <section id="authSection" class="space-y-8">
-      <div class="text-center max-w-2xl mx-auto space-y-3">
+      <div class="text-center max-w-xl mx-auto space-y-3">
         <div class="inline-flex items-center gap-2 px-3 py-1 rounded-full bg-emerald-500/10 border border-emerald-500/25 text-emerald-400 text-xs font-bold">
           <span class="w-2 h-2 rounded-full bg-emerald-400 animate-pulse"></span>
-          Portal exclusivo para Clientes e Revendedores (infraestrutura administrativa restrita ao sistema)
+          Área Exclusiva do Cliente
         </div>
         <h1 class="text-3xl sm:text-4xl font-black text-white tracking-tight">
-          Acesse sua Conta <span class="text-emerald-400">Brazil IPTV</span>
+          Acesse seu <span class="text-emerald-400">WebPainel IPTV</span>
         </h1>
         <p class="text-sm text-slate-400">
-          Escolha abaixo o seu perfil para entrar. O painel Dispatcharr permanece exclusivo para administração interna; aqui você gerencia seus acessos e revendas com segurança.
+          Consulte suas credenciais Xtream, links M3U/EPG, validade da assinatura e conexões ao vivo.
         </p>
       </div>
 
-      <!-- Dois Cards / Campos Separados: Usuário Comum e Revendedor -->
-      <div class="grid grid-cols-1 md:grid-cols-2 gap-6 max-w-4xl mx-auto">
-        <!-- Card 1: Usuário Comum -->
-        <div class="bg-dark-900 border border-slate-800 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
+      <div class="max-w-md mx-auto bg-dark-900 border border-slate-800 rounded-2xl p-6 shadow-xl">
+        <div class="flex items-center gap-3 mb-4">
+          <div class="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-2xl">👤</div>
           <div>
-            <div class="flex items-center gap-3 mb-4">
-              <div class="w-11 h-11 rounded-xl bg-emerald-500/15 border border-emerald-500/30 flex items-center justify-center text-2xl">👤</div>
-              <div>
-                <h2 class="text-lg font-bold text-white">Login Usuário Comum</h2>
-                <p class="text-xs text-slate-400">Veja seus acessos IPTV, links M3U/EPG, validade e status online.</p>
-              </div>
-            </div>
-
-            <div id="userLoginError" class="hidden mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs"></div>
-
-            <form id="userLoginForm" class="space-y-4">
-              <div>
-                <label class="block text-xs font-semibold text-slate-300 mb-1">Usuário do Site ou Login IPTV</label>
-                <input type="text" id="userLoginInput" required placeholder="seu.usuario ou trial_xxxx" class="w-full px-3.5 py-2.5 rounded-xl bg-dark-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-300 mb-1">Senha</label>
-                <input type="password" id="userPassInput" required placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl bg-dark-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
-              </div>
-              <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-sm transition">
-                Entrar como Usuário Comum
-              </button>
-            </form>
+            <h2 class="text-lg font-bold text-white">Login do Cliente</h2>
+            <p class="text-xs text-slate-400">Entre com seu usuário web ou login/senha da lista IPTV.</p>
           </div>
-          <p class="text-[11px] text-slate-500 mt-4 pt-3 border-t border-slate-800">
-            Já recebeu um Teste 6h ou Plano no bot? Você pode entrar direto com o usuário/senha da sua lista IPTV ou criar seu login fixo via <code>/site</code> no bot.
-          </p>
         </div>
 
-        <!-- Card 2: Revendedor -->
-        <div class="bg-dark-900 border border-indigo-500/30 rounded-2xl p-6 shadow-xl flex flex-col justify-between">
+        <div id="userLoginError" class="hidden mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs"></div>
+
+        <form id="userLoginForm" class="space-y-4">
           <div>
-            <div class="flex items-center gap-3 mb-4">
-              <div class="w-11 h-11 rounded-xl bg-indigo-500/15 border border-indigo-500/30 flex items-center justify-center text-2xl">🤝</div>
-              <div>
-                <h2 class="text-lg font-bold text-white">Login do Revendedor</h2>
-                <p class="text-xs text-slate-400">Consulte seus créditos, gere acessos IPTV de 30 dias e gerencie clientes.</p>
-              </div>
-            </div>
-
-            <div id="resellerLoginError" class="hidden mb-4 p-3 rounded-xl bg-rose-500/10 border border-rose-500/30 text-rose-300 text-xs"></div>
-
-            <form id="resellerLoginForm" class="space-y-4">
-              <div>
-                <label class="block text-xs font-semibold text-slate-300 mb-1">Login de Revendedor</label>
-                <input type="text" id="resellerLoginInput" required placeholder="seu.login.revenda" class="w-full px-3.5 py-2.5 rounded-xl bg-dark-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-indigo-400" />
-              </div>
-              <div>
-                <label class="block text-xs font-semibold text-slate-300 mb-1">Senha do Revendedor</label>
-                <input type="password" id="resellerPassInput" required placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl bg-dark-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-indigo-400" />
-              </div>
-              <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-indigo-500 hover:bg-indigo-600 text-white font-extrabold text-sm transition">
-                Entrar como Revendedor
-              </button>
-            </form>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Usuário do Site ou Login IPTV</label>
+            <input type="text" id="userLoginInput" required placeholder="seu.usuario ou trial_xxxx" class="w-full px-3.5 py-2.5 rounded-xl bg-dark-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
           </div>
-          <p class="text-[11px] text-slate-500 mt-4 pt-3 border-t border-slate-800">
-            Para definir seu login e senha de acesso ao site, abra o <b>@BrazilIPTVBot</b> e toque em <b>🔐 Meu Login Site</b> ou digite <code>/site</code>.
-          </p>
-        </div>
+          <div>
+            <label class="block text-xs font-semibold text-slate-300 mb-1">Senha</label>
+            <input type="password" id="userPassInput" required placeholder="••••••••" class="w-full px-3.5 py-2.5 rounded-xl bg-dark-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-emerald-500" />
+          </div>
+          <button type="submit" class="w-full py-2.5 px-4 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-sm transition">
+            Entrar no WebPainel
+          </button>
+        </form>
+
+        <p class="text-[11px] text-slate-500 mt-4 pt-3 border-t border-slate-800">
+          Ainda não definiu um login fixo? Abra o <b>@BrazilIPTVBot</b> e envie <code>/site</code> ou use o usuário/senha do seu Teste 6h.
+        </p>
       </div>
 
-      <!-- Vitrine rápida de planos reais do banco -->
       <div class="max-w-4xl mx-auto bg-dark-900/70 border border-slate-800 rounded-2xl p-6">
         <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-2 mb-4">
           <h3 class="text-base font-bold text-white">📺 Planos Disponíveis no Bot</h3>
@@ -138,16 +99,15 @@
       </div>
     </section>
 
-    <!-- VISÃO LOGADA: USUÁRIO COMUM -->
     <section id="userDashboard" class="hidden space-y-6">
       <div class="bg-dark-900 border border-slate-800 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
         <div>
-          <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">Área do Usuário Comum</span>
+          <span class="text-xs font-bold uppercase tracking-wider text-emerald-400">WebPainel do Cliente</span>
           <h2 class="text-2xl font-black text-white mt-0.5" id="userDashName">Cliente</h2>
           <p class="text-xs text-slate-400 mt-1" id="userDashMeta"></p>
         </div>
         <div class="flex items-center gap-2">
-          <a href="https://t.me/BrazilIPTVBot" target="_blank" class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-slate-950 transition">
+          <a id="btnRenewBot" href="https://t.me/BrazilIPTVBot" target="_blank" class="px-4 py-2 rounded-xl text-xs font-bold bg-emerald-500 hover:bg-emerald-600 text-slate-950 transition">
             ➕ Novo Plano / Renovar no Bot
           </a>
         </div>
@@ -163,50 +123,15 @@
         <div id="userOrdersList" class="bg-dark-900 border border-slate-800 rounded-2xl divide-y divide-slate-800"></div>
       </div>
     </section>
-
-    <!-- VISÃO LOGADA: REVENDEDOR -->
-    <section id="resellerDashboard" class="hidden space-y-6">
-      <div class="bg-dark-900 border border-indigo-500/30 rounded-2xl p-6 flex flex-col sm:flex-row sm:items-center justify-between gap-4">
-        <div>
-          <span class="text-xs font-bold uppercase tracking-wider text-indigo-400">Painel do Revendedor</span>
-          <h2 class="text-2xl font-black text-white mt-0.5" id="resellerDashName">Revendedor</h2>
-          <p class="text-xs text-slate-400 mt-1" id="resellerDashMeta"></p>
-        </div>
-        <div class="flex items-center gap-3">
-          <div class="px-4 py-2.5 rounded-xl bg-indigo-500/15 border border-indigo-500/30 text-center">
-            <div class="text-[11px] text-indigo-300 font-semibold">Créditos Disponíveis</div>
-            <div class="text-2xl font-black text-white" id="resellerCreditsValue">0</div>
-          </div>
-          <a href="https://t.me/BrazilIPTVBot" target="_blank" class="px-4 py-2.5 rounded-xl text-xs font-bold bg-indigo-500 hover:bg-indigo-600 text-white transition">
-            💳 Comprar Créditos no Bot
-          </a>
-        </div>
-      </div>
-
-      <!-- Gerar acesso real de revenda (1 crédito) -->
-      <div class="bg-dark-900 border border-slate-800 rounded-2xl p-6 space-y-4">
-        <h3 class="text-base font-bold text-white">➕ Gerar Novo Acesso IPTV (Consome 1 Crédito • 30 dias)</h3>
-        <form id="resellerGenForm" class="flex flex-col sm:flex-row gap-3">
-          <input type="text" id="resellerClientInput" required minlength="2" maxlength="64" placeholder="Nome / identificador do cliente (ex: João Silva)" class="flex-1 px-4 py-2.5 rounded-xl bg-dark-950 border border-slate-700 text-sm text-white focus:outline-none focus:border-indigo-400" />
-          <button type="submit" class="px-6 py-2.5 rounded-xl bg-emerald-500 hover:bg-emerald-600 text-slate-950 font-extrabold text-sm transition whitespace-nowrap">
-            ⚡ Gerar Login Agora
-          </button>
-        </form>
-        <div id="resellerGenFeedback" class="hidden text-xs"></div>
-      </div>
-
-      <div>
-        <h3 class="text-lg font-bold text-white mb-3">👥 Meus Clientes Gerados</h3>
-        <div id="resellerClientsGrid" class="grid grid-cols-1 md:grid-cols-2 gap-4"></div>
-      </div>
-    </section>
   </main>
 
   <footer class="border-t border-slate-800/80 py-6 px-4 text-center text-xs text-slate-500">
-    Brazil IPTV • Portal do Cliente &amp; Revendedor • Pagamentos e renovações integrados ao @BrazilIPTVBot
+    Brazil IPTV • WebPainel do Cliente • Assinaturas e suporte via @BrazilIPTVBot
   </footer>
 
   <script>
+    window.__accountsMap = {};
+
     function esc(val) {
       return String(val ?? '').replace(/[&<>"']/g, (ch) => ({
         '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;'
@@ -215,7 +140,10 @@
     function brl(cents) {
       return 'R$ ' + (Number(cents || 0) / 100).toFixed(2).replace('.', ',');
     }
-    function copyText(txt, btn) {
+    function copyAccount(accId, btn) {
+      const acc = window.__accountsMap[accId];
+      if (!acc || !navigator.clipboard) return;
+      const txt = `Servidor: ${acc.host}\nUsuario: ${acc.username}\nSenha: ${acc.password}\nM3U: ${acc.m3u_url || ''}`;
       navigator.clipboard.writeText(txt).then(() => {
         if (!btn) return;
         const orig = btn.innerText;
@@ -230,6 +158,7 @@
         const data = await res.json();
         const botUrl = 'https://t.me/' + (data.bot_username || 'BrazilIPTVBot');
         document.getElementById('btnOpenBot').href = botUrl;
+        document.getElementById('btnRenewBot').href = botUrl;
         document.getElementById('botTag').textContent = '@' + (data.bot_username || 'BrazilIPTVBot');
         const grid = document.getElementById('publicPlansGrid');
         grid.innerHTML = (data.plans || []).map((p) => `
@@ -246,7 +175,8 @@
       }
     }
 
-    function renderAccountCard(acc, showStatusBtn) {
+    function renderAccountCard(acc) {
+      window.__accountsMap[Number(acc.id)] = acc;
       const exp = acc.expires_at ? new Date(acc.expires_at).toLocaleString('pt-BR') : 'Pelo servidor';
       const badge = acc.is_trial
         ? '<span class="px-2 py-0.5 rounded-full text-[11px] font-bold bg-amber-500/15 text-amber-300 border border-amber-500/30">Teste 6h</span>'
@@ -254,7 +184,7 @@
       return `
         <div class="bg-dark-900 border border-slate-800 rounded-2xl p-5 space-y-3">
           <div class="flex items-center justify-between gap-2">
-            <div class="font-bold text-white">#${esc(acc.id)} • ${esc(acc.username)} ${acc.client_label ? '<span class="text-xs text-slate-400">(' + esc(acc.client_label) + ')</span>' : ''}</div>
+            <div class="font-bold text-white">#${esc(acc.id)} • ${esc(acc.username)}</div>
             ${badge}
           </div>
           <div class="space-y-1.5 text-xs bg-dark-950 p-3 rounded-xl border border-slate-800/80">
@@ -266,15 +196,15 @@
           </div>
           ${acc.m3u_url ? `<div class="text-[11px] text-slate-400">M3U: <code class="block mt-1 p-2 rounded-lg bg-dark-950 border border-slate-800 text-slate-300 break-all">${esc(acc.m3u_url)}</code></div>` : ''}
           <div class="flex flex-wrap gap-2 pt-1">
-            <button type="button" onclick="copyText('Servidor: ${esc(acc.host)}\\nUsuario: ${esc(acc.username)}\\nSenha: ${esc(acc.password)}\\nM3U: ${esc(acc.m3u_url)}', this)" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition">📋 Copiar Acesso</button>
-            ${showStatusBtn ? `<button type="button" onclick="checkAccountStatus(${Number(acc.id)}, this)" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition">📊 Status Ao Vivo</button>` : ''}
+            <button type="button" onclick="copyAccount(${Number(acc.id)}, this)" class="px-3 py-1.5 rounded-lg bg-slate-800 hover:bg-slate-700 text-xs font-semibold text-white transition">📋 Copiar Acesso</button>
+            <button type="button" onclick="checkAccountStatus(${Number(acc.id)})" class="px-3 py-1.5 rounded-lg bg-emerald-500/15 hover:bg-emerald-500/25 text-emerald-300 border border-emerald-500/30 text-xs font-semibold transition">📊 Status Ao Vivo</button>
           </div>
           <div id="accStatus-${Number(acc.id)}" class="hidden text-xs p-2.5 rounded-xl bg-dark-950 border border-slate-800"></div>
         </div>
       `;
     }
 
-    async function checkAccountStatus(accId, btn) {
+    async function checkAccountStatus(accId) {
       const box = document.getElementById('accStatus-' + accId);
       box.classList.remove('hidden');
       box.textContent = 'Consultando servidor Xtream...';
@@ -294,117 +224,73 @@
     async function refreshSession() {
       const authSec = document.getElementById('authSection');
       const userDash = document.getElementById('userDashboard');
-      const resDash = document.getElementById('resellerDashboard');
       const btnLogout = document.getElementById('btnLogout');
-
       try {
         const res = await fetch('/api/me');
         if (!res.ok) {
           authSec.classList.remove('hidden');
           userDash.classList.add('hidden');
-          resDash.classList.add('hidden');
           btnLogout.classList.add('hidden');
           return;
         }
         const data = await res.json();
+        if (data.role === 'reseller') {
+          window.location.href = '/revenda';
+          return;
+        }
         authSec.classList.add('hidden');
         btnLogout.classList.remove('hidden');
-
-        if (data.role === 'reseller') {
-          userDash.classList.add('hidden');
-          resDash.classList.remove('hidden');
-          document.getElementById('resellerDashName').textContent = data.user.full_name || 'Revendedor';
-          document.getElementById('resellerDashMeta').textContent = `Login web: ${data.user.web_login || '-'} • Telegram ID: ${data.user.telegram_id}`;
-          document.getElementById('resellerCreditsValue').textContent = data.user.reseller_credits;
-          const cGrid = document.getElementById('resellerClientsGrid');
-          cGrid.innerHTML = (data.clients || []).map((c) => renderAccountCard(c, true)).join('')
-            || '<div class="col-span-full p-6 rounded-2xl bg-dark-900 border border-slate-800 text-sm text-slate-400">Nenhum cliente gerado ainda.</div>';
-        } else {
-          resDash.classList.add('hidden');
-          userDash.classList.remove('hidden');
-          document.getElementById('userDashName').textContent = data.user.full_name || 'Cliente';
-          document.getElementById('userDashMeta').textContent = `Telegram ID: ${data.user.telegram_id}${data.user.web_login ? ' • Login web: ' + data.user.web_login : ''}`;
-          const aGrid = document.getElementById('userAccountsGrid');
-          aGrid.innerHTML = (data.accounts || []).map((a) => renderAccountCard(a, true)).join('')
-            || '<div class="col-span-full p-6 rounded-2xl bg-dark-900 border border-slate-800 text-sm text-slate-400">Você ainda não possui acessos IPTV ativos.</div>';
-          const oList = document.getElementById('userOrdersList');
-          oList.innerHTML = (data.orders || []).map((o) => `
-            <div class="p-4 flex items-center justify-between gap-3 text-xs">
-              <div>
-                <div class="font-bold text-white">Pedido #${esc(o.id)} • ${esc(o.order_type)}</div>
-                <div class="text-slate-400">${esc(o.delivered_summary || '-')}</div>
-              </div>
-              <div class="text-right">
-                <div class="font-bold text-emerald-400">${brl(o.amount_cents)}</div>
-                <div class="text-[11px] text-slate-400">${esc(o.status)}</div>
-              </div>
+        userDash.classList.remove('hidden');
+        document.getElementById('userDashName').textContent = data.user.full_name || 'Cliente';
+        document.getElementById('userDashMeta').textContent = `Telegram ID: ${data.user.telegram_id}${data.user.web_login ? ' • Login web: ' + data.user.web_login : ''}`;
+        document.getElementById('userAccountsGrid').innerHTML = (data.accounts || []).map((a) => renderAccountCard(a)).join('')
+          || '<div class="col-span-full p-6 rounded-2xl bg-dark-900 border border-slate-800 text-sm text-slate-400">Você ainda não possui acessos IPTV ativos.</div>';
+        document.getElementById('userOrdersList').innerHTML = (data.orders || []).map((o) => `
+          <div class="p-4 flex items-center justify-between gap-3 text-xs">
+            <div>
+              <div class="font-bold text-white">Pedido #${esc(o.id)} • ${esc(o.order_type)}</div>
+              <div class="text-slate-400">${esc(o.delivered_summary || '-')}</div>
             </div>
-          `).join('') || '<div class="p-4 text-xs text-slate-500">Nenhum pedido registrado.</div>';
-        }
+            <div class="text-right">
+              <div class="font-bold text-emerald-400">${brl(o.amount_cents)}</div>
+              <div class="text-[11px] text-slate-400">${esc(o.status)}</div>
+            </div>
+          </div>
+        `).join('') || '<div class="p-4 text-xs text-slate-500">Nenhum pedido registrado.</div>';
       } catch (e) {
         console.error(e);
       }
     }
 
-    async function submitLogin(portal, loginVal, passVal, errEl) {
+    document.getElementById('userLoginForm').addEventListener('submit', async (e) => {
+      e.preventDefault();
+      const errEl = document.getElementById('userLoginError');
       errEl.classList.add('hidden');
-      const res = await fetch('/api/login', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ portal, login: loginVal, password: passVal })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        errEl.textContent = data.error || 'Falha ao autenticar.';
+      try {
+        const res = await fetch('/api/login', {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({
+            portal: 'user',
+            login: document.getElementById('userLoginInput').value,
+            password: document.getElementById('userPassInput').value
+          })
+        });
+        const data = await res.json();
+        if (!res.ok || !data.ok) {
+          errEl.textContent = data.error || 'Falha ao autenticar.';
+          errEl.classList.remove('hidden');
+          return;
+        }
+        await refreshSession();
+      } catch (err) {
+        errEl.textContent = 'Erro de conexão ao autenticar. Tente novamente.';
         errEl.classList.remove('hidden');
-        return;
       }
-      await refreshSession();
-    }
-
-    document.getElementById('userLoginForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      submitLogin(
-        'user',
-        document.getElementById('userLoginInput').value,
-        document.getElementById('userPassInput').value,
-        document.getElementById('userLoginError')
-      );
-    });
-
-    document.getElementById('resellerLoginForm').addEventListener('submit', (e) => {
-      e.preventDefault();
-      submitLogin(
-        'reseller',
-        document.getElementById('resellerLoginInput').value,
-        document.getElementById('resellerPassInput').value,
-        document.getElementById('resellerLoginError')
-      );
     });
 
     document.getElementById('btnLogout').addEventListener('click', async () => {
       await fetch('/api/logout', { method: 'POST' });
-      await refreshSession();
-    });
-
-    document.getElementById('resellerGenForm').addEventListener('submit', async (e) => {
-      e.preventDefault();
-      const fb = document.getElementById('resellerGenFeedback');
-      const clientInput = document.getElementById('resellerClientInput');
-      fb.classList.remove('hidden');
-      fb.innerHTML = '<span class="text-slate-300">Provisionando acesso no servidor IPTV...</span>';
-      const res = await fetch('/api/reseller/generate', {
-        method: 'POST',
-        headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ client_label: clientInput.value })
-      });
-      const data = await res.json();
-      if (!res.ok || !data.ok) {
-        fb.innerHTML = `<span class="text-rose-400">⚠️ ${esc(data.error || 'Erro ao gerar acesso.')}</span>`;
-        return;
-      }
-      clientInput.value = '';
-      fb.innerHTML = `<div class="p-3 rounded-xl bg-emerald-500/10 border border-emerald-500/30 text-emerald-300">✅ ${esc(data.message)} • Usuário: <code>${esc(data.account.username)}</code> • Senha: <code>${esc(data.account.password)}</code></div>`;
       await refreshSession();
     });
 

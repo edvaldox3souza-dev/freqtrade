@@ -1,5 +1,6 @@
 import asyncio
 import logging
+from datetime import UTC, datetime, timedelta
 
 from aiogram import F, Router
 from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
@@ -13,7 +14,7 @@ from sqlalchemy import func, select, update
 from bot.callbacks import AdminActionCb, AdminOrderCb
 from bot.config import settings
 from bot.database import get_session
-from bot.models import IPTVAccount, Order, User
+from bot.models import IPTVAccount, Order, Plan, User
 from bot.services.iptv_service import (
     _parse_iptv_line,
     add_stock_accounts_bulk,
@@ -249,8 +250,12 @@ async def msg_admin_stock_lines(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
     raw = (message.text or "").strip()
+    if raw == "/cancel":
+        await state.clear()
+        await _render_admin_home(message)
+        return
     if not raw:
-        await message.answer("⚠️ Envie ao menos uma linha válida.")
+        await message.answer("⚠️ Envie ao menos uma linha válida ou /cancel.")
         return
 
     async with get_session() as session:
@@ -290,29 +295,59 @@ async def cmd_manual_deliver(message: Message) -> None:
         if not order:
             await message.answer("Pedido não encontrado.")
             return
+        if order.order_type == "RESELLER_PACK":
+            await message.answer(
+                "⚠️ Este pedido é de pacote de créditos de revenda. "
+                "Aprove pelo botão em /admin -> Pedidos Pendentes."
+            )
+            return
+
+        now = datetime.now(UTC)
+        if order.order_type == "TRIAL":
+            expires_at = now + timedelta(hours=6)
+            screens = 1
+        else:
+            duration_days = 30
+            screens = 1
+            if order.plan_id:
+                plan = (
+                    await session.execute(select(Plan).where(Plan.id == order.plan_id))
+                ).scalar_one_or_none()
+                if plan:
+                    duration_days = plan.duration_days
+                    screens = plan.screens
+            expires_at = now + timedelta(days=duration_days)
+
         buyer = (await session.execute(select(User).where(User.id == order.user_id))).scalar_one()
         account = IPTVAccount(
             host=parsed["host"] or "",
             username=parsed["username"] or "",
             password=parsed["password"] or "",
             m3u_url=parsed["m3u_url"],
+            max_connections=screens,
+            is_trial=(order.order_type == "TRIAL"),
             is_used=True,
             assigned_user_id=buyer.id,
             assigned_order_id=order.id,
             client_label=buyer.full_name,
+            expires_at=expires_at,
         )
         session.add(account)
         order.status = "PAID"
+        order.paid_at = order.paid_at or now
         order.delivery_pending = False
         order.delivered_summary = f"Entrega manual: {account.username}"
         await session.commit()
 
     if message.bot:
-        await message.bot.send_message(
-            buyer.telegram_id,
-            format_account_card(account, title=f"Acesso Liberado — Pedido #{order.id}"),
-            reply_markup=back_home_keyboard(),
-        )
+        try:
+            await message.bot.send_message(
+                buyer.telegram_id,
+                format_account_card(account, title=f"Acesso Liberado — Pedido #{order.id}"),
+                reply_markup=back_home_keyboard(),
+            )
+        except Exception as exc:
+            logger.warning("Erro ao enviar entrega manual para %s: %s", buyer.telegram_id, exc)
     await message.answer(f"✅ Acesso entregue ao cliente do pedido #{order_id}!")
 
 
@@ -337,8 +372,12 @@ async def msg_admin_broadcast_send(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
     text = (message.text or "").strip()
+    if text == "/cancel":
+        await state.clear()
+        await _render_admin_home(message)
+        return
     if not text:
-        await message.answer("⚠️ Mensagem vazia.")
+        await message.answer("⚠️ Mensagem vazia ou envie /cancel.")
         return
     await state.clear()
 

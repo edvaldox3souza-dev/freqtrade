@@ -132,9 +132,15 @@ async def cb_buy_pack(query: CallbackQuery, callback_data: BuyPackCb) -> None:
 
 @router.callback_query(OrderCheckCb.filter())
 async def cb_check_order_pix(query: CallbackQuery, callback_data: OrderCheckCb) -> None:
+    u = query.from_user
     async with get_session() as session:
+        user = await get_or_create_user(
+            session, telegram_id=u.id, username=u.username, full_name=u.full_name
+        )
         order = (
-            await session.execute(select(Order).where(Order.id == callback_data.order_id))
+            await session.execute(
+                select(Order).where(Order.id == callback_data.order_id, Order.user_id == user.id)
+            )
         ).scalar_one_or_none()
         if not order:
             await query.answer("Pedido não encontrado.", show_alert=True)
@@ -187,8 +193,13 @@ async def cb_check_order_pix(query: CallbackQuery, callback_data: OrderCheckCb) 
 async def cb_notify_admin_paid(query: CallbackQuery, callback_data: OrderNotifyAdminCb) -> None:
     u = query.from_user
     async with get_session() as session:
+        user = await get_or_create_user(
+            session, telegram_id=u.id, username=u.username, full_name=u.full_name
+        )
         order = (
-            await session.execute(select(Order).where(Order.id == callback_data.order_id))
+            await session.execute(
+                select(Order).where(Order.id == callback_data.order_id, Order.user_id == user.id)
+            )
         ).scalar_one_or_none()
         if not order:
             await query.answer("Pedido não encontrado.", show_alert=True)
@@ -251,11 +262,16 @@ async def cb_notify_admin_paid(query: CallbackQuery, callback_data: OrderNotifyA
 
 @router.callback_query(OrderCancelCb.filter())
 async def cb_cancel_order(query: CallbackQuery, callback_data: OrderCancelCb) -> None:
+    u = query.from_user
     async with get_session() as session:
+        user = await get_or_create_user(
+            session, telegram_id=u.id, username=u.username, full_name=u.full_name
+        )
         await session.execute(
             update(Order)
             .where(
                 Order.id == callback_data.order_id,
+                Order.user_id == user.id,
                 Order.status.in_(["PENDING", "WAITING_ADMIN"]),
             )
             .values(status="CANCELLED")

@@ -24,6 +24,7 @@ from bot.ui import back_home_keyboard
 
 logger = logging.getLogger("brazil_iptv.web")
 STATIC_INDEX = Path(__file__).resolve().parent / "web_static" / "index.html"
+STATIC_RESELLER = Path(__file__).resolve().parent / "web_static" / "reseller.html"
 SESSION_COOKIE = "brazil_iptv_session"
 _PAID_STATUSES = {"paid", "approved", "completed", "settled"}
 
@@ -60,10 +61,17 @@ def _serialize_account(acc: IPTVAccount) -> dict:
 
 
 async def portal_index_handler(request: web.Request) -> web.Response:
-    """Serve o Website Oficial (Portal Usuário Comum & Revendedor)."""
+    """Serve o WebPainel exclusivo do Cliente (/)."""
     if STATIC_INDEX.exists():
         return web.FileResponse(STATIC_INDEX)
-    return web.Response(text="Brazil IPTV Portal", content_type="text/html")
+    return web.Response(text="Brazil IPTV WebPainel", content_type="text/html")
+
+
+async def portal_reseller_handler(request: web.Request) -> web.Response:
+    """Serve o PortalRevenda exclusivo (/revenda)."""
+    if STATIC_RESELLER.exists():
+        return web.FileResponse(STATIC_RESELLER)
+    return web.Response(text="Brazil IPTV Portal Revenda", content_type="text/html")
 
 
 async def public_info_handler(request: web.Request) -> web.Response:
@@ -415,8 +423,9 @@ async def pushinpay_webhook_handler(request: web.Request) -> web.Response:
 
 
 def register_portal_routes(app: web.Application) -> None:
-    """Registra rotas do Website (Usuário Comum / Revendedor) e Webhook PushinPay."""
+    """Registra rotas do WebPainel (/), PortalRevenda (/revenda) e Webhook PushinPay."""
     app.router.add_get("/", portal_index_handler)
+    app.router.add_get("/revenda", portal_reseller_handler)
     app.router.add_get("/api/public/info", public_info_handler)
     app.router.add_post("/api/login", login_handler)
     app.router.add_post("/api/logout", logout_handler)

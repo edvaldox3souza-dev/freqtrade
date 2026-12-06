@@ -146,8 +146,12 @@ async def cb_catalog_search_start(query: CallbackQuery, state: FSMContext) -> No
 @router.message(CatalogStates.waiting_search_query)
 async def msg_catalog_search_results(message: Message, state: FSMContext) -> None:
     term = (message.text or "").strip()
+    if term == "/cancel":
+        await state.clear()
+        await _render_catalog(message)
+        return
     if len(term) < 2 or term.startswith("/"):
-        await message.answer("⚠️ Digite ao menos 2 letras para buscar (ex: Batman).")
+        await message.answer("⚠️ Digite ao menos 2 letras para buscar (ex: Batman) ou /cancel.")
         return
 
     await state.clear()

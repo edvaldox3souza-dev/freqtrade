@@ -223,7 +223,7 @@ def reseller_menu_keyboard(credits: int) -> InlineKeyboardMarkup:
             [
                 InlineKeyboardButton(
                     text="🌐 Portal Revenda",
-                    url=settings.effective_website_url(),
+                    url=f"{settings.effective_website_url()}/revenda",
                 )
             ],
             [

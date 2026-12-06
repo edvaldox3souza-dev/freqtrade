@@ -137,12 +137,25 @@ async def test_web_portal_endpoints_and_pushinpay_webhook(tmp_path, monkeypatch)
 
     app = create_web_app()
     async with TestClient(TestServer(app)) as client:
-        # 1. Página inicial tem ambos os formulários separados
+        # 1. WebPainel (/) contém apenas Cliente; PortalRevenda (/revenda) apenas Revendedor
         r_idx = await client.get("/")
         assert r_idx.status == 200
         html_body = await r_idx.text()
-        assert "Login Usuário Comum" in html_body
-        assert "Login do Revendedor" in html_body
+        assert "Login do Cliente" in html_body
+        assert "Login do Revendedor" not in html_body
+
+        r_rev = await client.get("/revenda")
+        assert r_rev.status == 200
+        rev_html = await r_rev.text()
+        assert "Login do Revendedor" in rev_html
+        assert "Login do Cliente" not in rev_html
+
+        from bot.ui import reseller_menu_keyboard
+
+        rev_urls = [
+            btn.url for row in reseller_menu_keyboard(1).inline_keyboard for btn in row if btn.url
+        ]
+        assert any(u.endswith("/revenda") for u in rev_urls)
 
         # 2. Catálogo público
         r_pub = await client.get("/api/public/info")

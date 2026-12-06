@@ -154,12 +154,13 @@ async def _render_web_auth(
         else "👤 Usuário Comum"
     )
     text = (
-        "🌐 <b>Website Oficial — Acesso &amp; Login</b>\n"
+        "🌐 <b>WebPainel Oficial — Acesso &amp; Login</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
-        f"🔗 <b>URL do Site:</b>\n<code>{html_decoration.quote(site_url)}</code>\n\n"
+        f"🔗 <b>WebPainel (Cliente):</b>\n<code>{html_decoration.quote(site_url)}</code>\n\n"
         f"👤 <b>Seu Login Web:</b> {login_label}\n"
         f"🏷️ <b>Perfil Liberado:</b> {role_label}\n\n"
-        "• No site existem campos separados para <b>Usuário Comum</b> e <b>Revendedor</b>.\n"
+        "• No <b>WebPainel</b> você consulta seus acessos IPTV, links M3U/EPG e status online.\n"
+        "• Revendedores acessam o <b>Portal Revenda</b> dentro de <b>Área Revendedor</b>.\n"
         "• Toque em <b>Definir Login/Senha</b> abaixo para criar ou alterar seu acesso."
     )
     await safe_edit_or_send(event, text, web_auth_keyboard(site_url))
@@ -237,6 +238,6 @@ async def msg_web_set_credentials(message: Message, state: FSMContext) -> None:
         "━━━━━━━━━━━━━━━━━━━━━━\n"
         f"👤 <b>Seu Login:</b> <code>{html_decoration.quote(res_msg)}</code>\n"
         "🔒 <b>Senha:</b> definida com segurança (a mensagem foi apagada).\n\n"
-        "Use os dados acima na aba <b>Usuário Comum</b> ou <b>Revendedor</b> do Website:",
+        "Use seu login e senha para entrar no <b>WebPainel</b>:",
         reply_markup=web_auth_keyboard(site_url),
     )
