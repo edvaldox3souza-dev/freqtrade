@@ -1,0 +1,186 @@
+from datetime import UTC, datetime
+
+from aiogram.utils.text_decorations import html_decoration
+from sqlalchemy import select, update
+from sqlalchemy.ext.asyncio import AsyncSession
+
+from bot.models import IPTVAccount, Order, Plan, ResellerPackage, User
+from bot.services.iptv_service import allocate_stock_account
+from bot.services.pix_service import PixChargeResult, create_pix_charge
+
+
+def format_brl(cents: int) -> str:
+    """Formata centavos em Real brasileiro (ex: 2990 -> R$ 29,90)."""
+    reais = cents / 100
+    return f"R$ {reais:,.2f}".replace(",", "X").replace(".", ",").replace("X", ".")
+
+
+def format_account_card(account: IPTVAccount, title: str = "Acesso IPTV Liberado") -> str:
+    """Formata credenciais IPTV com sanitização HTML e cópia em 1 toque."""
+    safe_title = html_decoration.quote(title)
+    safe_host = html_decoration.quote(account.host)
+    safe_user = html_decoration.quote(account.username)
+    safe_pass = html_decoration.quote(account.password)
+    exp_str = (
+        account.expires_at.strftime("%d/%m/%Y %H:%M UTC")
+        if account.expires_at
+        else "Definido pelo painel"
+    )
+    lines = [
+        f"📺 <b>{safe_title}</b>",
+        "━━━━━━━━━━━━━━━━━━━━━━",
+    ]
+    if account.client_label:
+        lines.append(f"👤 <b>Cliente:</b> {html_decoration.quote(account.client_label)}")
+    lines.extend(
+        [
+            f"🌐 <b>Servidor / DNS:</b> <code>{safe_host}</code>",
+            f"🔑 <b>Usuário:</b> <code>{safe_user}</code>",
+            f"🔒 <b>Senha:</b> <code>{safe_pass}</code>",
+            f"🖥️ <b>Telas:</b> {account.max_connections}",
+            f"📅 <b>Validade:</b> {exp_str}",
+        ]
+    )
+    if account.m3u_url:
+        safe_m3u = html_decoration.quote(account.m3u_url)
+        lines.append(f"🔗 <b>Lista M3U:</b>\n<code>{safe_m3u}</code>")
+    if account.epg_url:
+        safe_epg = html_decoration.quote(account.epg_url)
+        lines.append(f"🗓️ <b>EPG XMLTV:</b>\n<code>{safe_epg}</code>")
+    lines.append("\n<i>Toque em qualquer código acima para copiar automaticamente.</i>")
+    return "\n".join(lines)
+
+
+async def create_plan_order(
+    session: AsyncSession, user: User, plan: Plan
+) -> tuple[Order, PixChargeResult]:
+    """Cria pedido de assinatura IPTV e gera cobrança PIX."""
+    order = Order(
+        user_id=user.id,
+        order_type="PLAN",
+        plan_id=plan.id,
+        amount_cents=plan.price_cents,
+        status="PENDING",
+    )
+    session.add(order)
+    await session.flush()
+
+    pix = await create_pix_charge(plan.price_cents, str(order.id))
+    order.payment_provider = pix.provider
+    order.external_payment_id = pix.external_id
+    order.pix_code = pix.pix_code
+    await session.commit()
+    await session.refresh(order)
+    return order, pix
+
+
+async def create_reseller_pack_order(
+    session: AsyncSession, user: User, pack: ResellerPackage
+) -> tuple[Order, PixChargeResult]:
+    """Cria pedido de pacote de créditos para revenda e gera cobrança PIX."""
+    order = Order(
+        user_id=user.id,
+        order_type="RESELLER_PACK",
+        reseller_package_id=pack.id,
+        amount_cents=pack.price_cents,
+        status="PENDING",
+    )
+    session.add(order)
+    await session.flush()
+
+    pix = await create_pix_charge(pack.price_cents, str(order.id))
+    order.payment_provider = pix.provider
+    order.external_payment_id = pix.external_id
+    order.pix_code = pix.pix_code
+    await session.commit()
+    await session.refresh(order)
+    return order, pix
+
+
+async def confirm_order_payment(
+    session: AsyncSession, order_id: int
+) -> tuple[bool, Order | None, IPTVAccount | None, str]:
+    """
+    Confirma pagamento de forma idempotente (evita double-spend / entrega duplicada).
+    Retorna: (sucesso, order, account_entregue_ou_None, mensagem)
+    """
+    now = datetime.now(UTC)
+    res = await session.execute(
+        update(Order)
+        .where(Order.id == order_id, Order.status.in_(["PENDING", "WAITING_ADMIN"]))
+        .values(status="PAID", paid_at=now)
+    )
+    if res.rowcount != 1:
+        existing = (
+            await session.execute(select(Order).where(Order.id == order_id))
+        ).scalar_one_or_none()
+        return False, existing, None, "Este pedido já foi pago ou cancelado."
+
+    order = (await session.execute(select(Order).where(Order.id == order_id))).scalar_one()
+    buyer = (await session.execute(select(User).where(User.id == order.user_id))).scalar_one()
+
+    if order.order_type == "RESELLER_PACK" and order.reseller_package_id:
+        pack = (
+            await session.execute(
+                select(ResellerPackage).where(ResellerPackage.id == order.reseller_package_id)
+            )
+        ).scalar_one()
+        total_credits = pack.credits + pack.bonus_credits
+        await session.execute(
+            update(User)
+            .where(User.id == buyer.id)
+            .values(
+                is_reseller=True,
+                reseller_credits=User.reseller_credits + total_credits,
+            )
+        )
+        order.delivery_pending = False
+        order.delivered_summary = f"+{total_credits} créditos de revenda"
+        await session.commit()
+        await session.refresh(order)
+        return (
+            True,
+            order,
+            None,
+            (
+                f"Pagamento confirmado! +{total_credits} créditos adicionados "
+                "ao seu Painel de Revenda."
+            ),
+        )
+
+    duration_days = 30
+    screens = 1
+    if order.plan_id:
+        plan = (
+            await session.execute(select(Plan).where(Plan.id == order.plan_id))
+        ).scalar_one_or_none()
+        if plan:
+            duration_days = plan.duration_days
+            screens = plan.screens
+
+    account = await allocate_stock_account(
+        session=session,
+        user_id=buyer.id,
+        order_id=order.id,
+        duration_days=duration_days,
+        is_trial=False,
+        client_label=buyer.full_name,
+        max_connections=screens,
+    )
+    if account is None:
+        order.delivery_pending = True
+        order.delivered_summary = "Aguardando entrega manual de estoque"
+        await session.commit()
+        await session.refresh(order)
+        return (
+            True,
+            order,
+            None,
+            "Pagamento confirmado! Estoque automático esgotado — entrega manual em instantes.",
+        )
+
+    order.delivery_pending = False
+    order.delivered_summary = f"Conta {account.username} ({duration_days}d)"
+    await session.commit()
+    await session.refresh(order)
+    return True, order, account, "Pagamento confirmado e acesso IPTV liberado!"

@@ -1,0 +1,199 @@
+import asyncio
+import contextlib
+import hashlib
+import logging
+from datetime import UTC, datetime
+
+from aiogram import Bot, Dispatcher
+from aiogram.client.default import DefaultBotProperties
+from aiogram.enums import ParseMode
+from aiogram.exceptions import TelegramForbiddenError
+from aiogram.fsm.storage.memory import MemoryStorage
+from aiogram.types import BotCommand
+from aiogram.utils.text_decorations import html_decoration
+from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
+from aiohttp import web
+
+from bot.config import settings
+from bot.database import AsyncSessionLocal, engine, init_db
+from bot.handlers import setup_routers
+from bot.middlewares import ThrottlingMiddleware
+from bot.seed import ensure_seed_data
+from bot.services.iptv_service import fetch_expired_trials_to_notify
+from bot.ui import back_home_keyboard
+
+logging.basicConfig(
+    level=logging.INFO,
+    format="%(asctime)s | %(levelname)s | %(name)s | %(message)s",
+)
+logger = logging.getLogger("brazil_iptv.main")
+
+
+async def configure_bot_commands(bot: Bot) -> None:
+    """Registra menu de comandos no Telegram."""
+    commands = [
+        BotCommand(command="start", description="Abrir menu principal"),
+        BotCommand(command="planos", description="Ver planos IPTV"),
+        BotCommand(command="catalogo", description="Ver e buscar canais, filmes e séries"),
+        BotCommand(command="players", description="Apps recomendados e tutorial"),
+        BotCommand(command="revenda", description="Área do revendedor e créditos"),
+        BotCommand(command="acessos", description="Meus acessos IPTV"),
+        BotCommand(command="help", description="Ajuda e suporte"),
+    ]
+    await bot.set_my_commands(commands)
+
+
+async def trial_expiry_watcher(bot: Bot) -> None:
+    """Notifica usuários quando o Teste Grátis 6h expira e revoga acesso temporário."""
+    while True:
+        try:
+            async with AsyncSessionLocal() as session:
+                expired = await fetch_expired_trials_to_notify(session)
+
+            for _account, tg_id, full_name in expired:
+                safe_name = html_decoration.quote(full_name or "Cliente")
+                try:
+                    await bot.send_message(
+                        tg_id,
+                        f"⏰ <b>Olá, {safe_name}!</b>\n"
+                        "━━━━━━━━━━━━━━━━━━━━━━\n"
+                        "Seu período de <b>Teste Grátis 6h</b> foi encerrado.\n\n"
+                        "Curtiu a qualidade dos canais, filmes e séries? "
+                        "Use /planos para assinar agora com ativação imediata via PIX!",
+                        reply_markup=back_home_keyboard(),
+                    )
+                except TelegramForbiddenError:
+                    logger.info("Usuário %s bloqueou o bot antes do aviso de expiração.", tg_id)
+                except Exception as exc:
+                    logger.warning("Erro ao enviar aviso de expiração para %s: %s", tg_id, exc)
+        except asyncio.CancelledError:
+            raise
+        except Exception as exc:
+            logger.warning("Erro no watcher de expiração de testes: %s", exc)
+
+        await asyncio.sleep(settings.TRIAL_CHECK_INTERVAL_SECONDS)
+
+
+def _derive_webhook_secret() -> str:
+    explicit = settings.TELEGRAM_WEBHOOK_SECRET.strip()
+    if explicit:
+        return explicit
+    return hashlib.sha256(f"brazil-iptv:{settings.TELEGRAM_BOT_TOKEN}".encode()).hexdigest()[:32]
+
+
+async def health_handler(request: web.Request) -> web.Response:
+    """Healthcheck HTTP exigido pelo Render e orquestradores."""
+    return web.json_response(
+        {
+            "status": "healthy",
+            "service": "brazil-iptv-bot",
+            "bot": f"@{settings.BOT_USERNAME}",
+            "mode": settings.effective_mode(),
+            "timestamp": datetime.now(UTC).isoformat(),
+        }
+    )
+
+
+def create_web_app(bot: Bot | None = None, dp: Dispatcher | None = None) -> web.Application:
+    """Constrói aplicação aiohttp com /health e rota /webhook quando configurada."""
+    app = web.Application()
+    app.router.add_get("/", health_handler)
+    app.router.add_get("/health", health_handler)
+    if bot is not None and dp is not None and settings.effective_mode() == "webhook":
+        secret = _derive_webhook_secret()
+        handler = SimpleRequestHandler(dispatcher=dp, bot=bot, secret_token=secret)
+        handler.register(app, path="/webhook")
+        setup_application(app, dp, bot=bot)
+    return app
+
+
+def build_bot_and_dispatcher() -> tuple[Bot, Dispatcher]:
+    bot = Bot(
+        token=settings.TELEGRAM_BOT_TOKEN,
+        default=DefaultBotProperties(parse_mode=ParseMode.HTML),
+    )
+    dp = Dispatcher(storage=MemoryStorage())
+    throttle = ThrottlingMiddleware()
+    dp.message.outer_middleware(throttle)
+    dp.callback_query.outer_middleware(throttle)
+    dp.include_router(setup_routers())
+    return bot, dp
+
+
+async def run_bot() -> None:
+    if not settings.TELEGRAM_BOT_TOKEN:
+        raise RuntimeError("TELEGRAM_BOT_TOKEN não configurado no .env")
+
+    await init_db()
+    async with AsyncSessionLocal() as session:
+        await ensure_seed_data(session)
+
+    bot, dp = build_bot_and_dispatcher()
+    await configure_bot_commands(bot)
+    mode = settings.effective_mode()
+
+    if mode == "webhook":
+        base_url = settings.effective_webhook_base_url()
+        webhook_url = f"{base_url}/webhook"
+        secret = _derive_webhook_secret()
+        await bot.set_webhook(
+            webhook_url,
+            secret_token=secret,
+            drop_pending_updates=settings.DROP_PENDING_UPDATES,
+        )
+        app = create_web_app(bot=bot, dp=dp)
+        runner = web.AppRunner(app)
+        await runner.setup()
+        site = web.TCPSite(runner, host=settings.HOST, port=settings.PORT)
+        await site.start()
+        watcher_task = asyncio.create_task(trial_expiry_watcher(bot))
+        logger.info(
+            "Brazil IPTV Bot (@%s) ONLINE em modo webhook (%s) na porta %s.",
+            settings.BOT_USERNAME,
+            webhook_url,
+            settings.PORT,
+        )
+        try:
+            await asyncio.Event().wait()
+        finally:
+            watcher_task.cancel()
+            with contextlib.suppress(asyncio.CancelledError):
+                await watcher_task
+            await runner.cleanup()
+            await bot.session.close()
+            await engine.dispose()
+            logger.info("Recursos encerrados com segurança.")
+        return
+
+    # Modo polling (local ou container com /health HTTP paralelo)
+    app = create_web_app()
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, host=settings.HOST, port=settings.PORT)
+    await site.start()
+
+    await bot.delete_webhook(drop_pending_updates=settings.DROP_PENDING_UPDATES)
+    watcher_task = asyncio.create_task(trial_expiry_watcher(bot))
+    logger.info(
+        "Brazil IPTV Bot (@%s) ONLINE em modo polling + /health na porta %s.",
+        settings.BOT_USERNAME,
+        settings.PORT,
+    )
+    try:
+        await dp.start_polling(bot)
+    finally:
+        watcher_task.cancel()
+        with contextlib.suppress(asyncio.CancelledError):
+            await watcher_task
+        await dp.stop_polling()
+        await runner.cleanup()
+        await bot.session.close()
+        await engine.dispose()
+        logger.info("Recursos encerrados com segurança.")
+
+
+if __name__ == "__main__":
+    try:
+        asyncio.run(run_bot())
+    except KeyboardInterrupt:
+        logger.info("Execução interrompida pelo usuário.")

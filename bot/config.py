@@ -1,0 +1,67 @@
+from pathlib import Path
+
+from pydantic_settings import BaseSettings, SettingsConfigDict
+
+BASE_DIR = Path(__file__).resolve().parent.parent
+
+
+class Settings(BaseSettings):
+    """Configurações do Brazil IPTV Bot carregadas do arquivo .env."""
+
+    model_config = SettingsConfigDict(
+        env_file=str(BASE_DIR / ".env"),
+        env_file_encoding="utf-8",
+        extra="ignore",
+    )
+
+    TELEGRAM_BOT_TOKEN: str = ""
+    BOT_USERNAME: str = "BrazilIPTVBot"
+    BOT_NAME: str = "Brazil IPTV Bot"
+    ADMIN_TELEGRAM_ID: int = 0
+
+    # Modo e Servidor Web (Render Web Service)
+    PORT: int = 8000
+    HOST: str = "0.0.0.0"  # noqa: S104
+    TELEGRAM_MODE: str = "auto"  # auto | webhook | polling
+    WEBHOOK_BASE_URL: str = ""
+    RENDER_EXTERNAL_URL: str = ""
+    TELEGRAM_WEBHOOK_SECRET: str = ""
+
+    DATABASE_URL: str = f"sqlite+aiosqlite:///{(BASE_DIR / 'brazil_iptv.db').as_posix()}"
+    DB_SCHEMA: str = "brazil_iptv"
+
+    # Dispatcharr (servidor principal de canais, filmes e séries)
+    DISPATCHARR_ENABLED: bool = False
+    DISPATCHARR_URL: str = "https://dispatcharr.go.altare.global"
+    DISPATCHARR_API_KEY: str = ""
+
+    # Xtream Codes Admin API externa (opcional)
+    XTREAM_ADMIN_URL: str = ""
+    XTREAM_DEFAULT_BOUQUET: str = "[]"
+
+    PIX_KEY: str = ""
+    PIX_RECEIVER_NAME: str = "Brazil IPTV"
+    PIX_CITY: str = "SAO PAULO"
+
+    PUSHINPAY_TOKEN: str = ""
+    PUSHINPAY_API_URL: str = "https://api.pushinpay.com.br"
+
+    SUPPORT_USERNAME: str = "@suporte"
+    DROP_PENDING_UPDATES: bool = False
+    THROTTLE_RATE_SECONDS: float = 0.6
+    TRIAL_CHECK_INTERVAL_SECONDS: int = 60
+
+    def effective_webhook_base_url(self) -> str:
+        """Retorna URL pública base para webhook (RENDER_EXTERNAL_URL ou WEBHOOK_BASE_URL)."""
+        raw = (self.WEBHOOK_BASE_URL or self.RENDER_EXTERNAL_URL or "").strip().rstrip("/")
+        return raw if raw.startswith(("https://", "http://")) else ""
+
+    def effective_mode(self) -> str:
+        """Resolve modo efetivo: webhook quando há URL pública configurada, senão polling."""
+        mode = (self.TELEGRAM_MODE or "auto").strip().lower()
+        if mode in ("webhook", "polling"):
+            return mode
+        return "webhook" if self.effective_webhook_base_url() else "polling"
+
+
+settings = Settings()

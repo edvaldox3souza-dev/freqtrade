@@ -1,0 +1,372 @@
+import asyncio
+import logging
+
+from aiogram import F, Router
+from aiogram.exceptions import TelegramForbiddenError, TelegramRetryAfter
+from aiogram.filters import Command
+from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
+from aiogram.utils.text_decorations import html_decoration
+from sqlalchemy import func, select, update
+
+from bot.callbacks import AdminActionCb, AdminOrderCb
+from bot.config import settings
+from bot.database import get_session
+from bot.models import IPTVAccount, Order, User
+from bot.services.iptv_service import (
+    _parse_iptv_line,
+    add_stock_accounts_bulk,
+    count_available_stock,
+)
+from bot.services.order_service import confirm_order_payment, format_account_card, format_brl
+from bot.ui import admin_home_keyboard, back_home_keyboard, safe_edit_or_send
+
+logger = logging.getLogger("brazil_iptv.admin")
+router = Router(name="admin_router")
+
+SAFE_BROADCAST_DELAY = 0.04  # 25 msgs/s conforme limite seguro da Telegram Bot API
+
+
+class AdminStates(StatesGroup):
+    waiting_stock_lines = State()
+    waiting_broadcast_text = State()
+
+
+def _is_admin(telegram_id: int | None) -> bool:
+    return bool(telegram_id and telegram_id == settings.ADMIN_TELEGRAM_ID)
+
+
+async def _render_admin_home(event: Message | CallbackQuery) -> None:
+    async with get_session() as session:
+        users_total = int((await session.execute(select(func.count(User.id)))).scalar_one() or 0)
+        resellers_total = int(
+            (
+                await session.execute(select(func.count(User.id)).where(User.is_reseller.is_(True)))
+            ).scalar_one()
+            or 0
+        )
+        stock_avail = await count_available_stock(session)
+        pending_orders = int(
+            (
+                await session.execute(
+                    select(func.count(Order.id)).where(
+                        Order.status.in_(["PENDING", "WAITING_ADMIN"])
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
+        revenue_cents = int(
+            (
+                await session.execute(
+                    select(func.coalesce(func.sum(Order.amount_cents), 0)).where(
+                        Order.status == "PAID"
+                    )
+                )
+            ).scalar_one()
+            or 0
+        )
+
+    text = (
+        "🛡️ <b>Painel Administrativo — Brazil IPTV</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"👥 <b>Usuários:</b> <code>{users_total}</code> "
+        f"(Revendedores: <code>{resellers_total}</code>)\n"
+        f"📦 <b>Estoque disponível:</b> <code>{stock_avail}</code> contas\n"
+        f"⏳ <b>Pedidos pendentes:</b> <code>{pending_orders}</code>\n"
+        f"💰 <b>Receita confirmada:</b> <code>{format_brl(revenue_cents)}</code>\n\n"
+        "<i>Comandos rápidos: /entregar ID host|user|pass</i>"
+    )
+    await safe_edit_or_send(event, text, admin_home_keyboard())
+
+
+@router.message(Command("admin"))
+async def cmd_admin(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    await _render_admin_home(message)
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "home"))
+async def cb_admin_home(query: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    if not _is_admin(query.from_user.id):
+        await query.answer("Acesso restrito.", show_alert=True)
+        return
+    await _render_admin_home(query)
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "pending"))
+async def cb_admin_pending(query: CallbackQuery) -> None:
+    if not _is_admin(query.from_user.id):
+        await query.answer("Acesso restrito.", show_alert=True)
+        return
+
+    async with get_session() as session:
+        orders = list(
+            (
+                await session.execute(
+                    select(Order)
+                    .where(Order.status.in_(["PENDING", "WAITING_ADMIN"]))
+                    .order_by(Order.id.desc())
+                    .limit(6)
+                )
+            ).scalars()
+        )
+
+    if not orders:
+        await safe_edit_or_send(
+            query,
+            "⏳ <b>Pedidos Pendentes</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "Nenhum pedido aguardando aprovação.",
+            admin_home_keyboard(),
+        )
+        return
+
+    rows: list[list[InlineKeyboardButton]] = []
+    lines = ["⏳ <b>Últimos Pedidos Pendentes</b>", "━━━━━━━━━━━━━━━━━━━━━━"]
+    for o in orders:
+        lines.append(
+            f"• <b>#{o.id}</b> — {o.order_type} • "
+            f"<code>{format_brl(o.amount_cents)}</code> ({o.status})"
+        )
+        rows.append(
+            [
+                InlineKeyboardButton(
+                    text=f"✅ Aprovar #{o.id}"[:15],
+                    callback_data=AdminOrderCb(action="approve", order_id=o.id).pack(),
+                ),
+                InlineKeyboardButton(
+                    text=f"❌ Recusar #{o.id}"[:15],
+                    callback_data=AdminOrderCb(action="reject", order_id=o.id).pack(),
+                ),
+            ]
+        )
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="🔙 Painel Admin",
+                callback_data=AdminActionCb(action="home").pack(),
+            )
+        ]
+    )
+    await safe_edit_or_send(query, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@router.callback_query(AdminOrderCb.filter())
+async def cb_admin_order_decision(query: CallbackQuery, callback_data: AdminOrderCb) -> None:
+    if not _is_admin(query.from_user.id):
+        await query.answer("Acesso restrito.", show_alert=True)
+        return
+
+    if callback_data.action == "reject":
+        async with get_session() as session:
+            await session.execute(
+                update(Order)
+                .where(Order.id == callback_data.order_id, Order.status != "PAID")
+                .values(status="CANCELLED")
+            )
+            await session.commit()
+        await query.answer(f"Pedido #{callback_data.order_id} recusado.", show_alert=True)
+        await _render_admin_home(query)
+        return
+
+    async with get_session() as session:
+        ok, order, account, msg = await confirm_order_payment(session, callback_data.order_id)
+        buyer_tg_id = None
+        if order:
+            buyer = (
+                await session.execute(select(User).where(User.id == order.user_id))
+            ).scalar_one_or_none()
+            buyer_tg_id = buyer.telegram_id if buyer else None
+
+    if not ok or not order:
+        await query.answer(msg, show_alert=True)
+        return
+
+    if buyer_tg_id and query.bot:
+        try:
+            if account:
+                await query.bot.send_message(
+                    buyer_tg_id,
+                    format_account_card(account, title=f"Pedido #{order.id} Aprovado"),
+                    reply_markup=back_home_keyboard(),
+                )
+            else:
+                await query.bot.send_message(
+                    buyer_tg_id,
+                    f"✅ <b>Pedido #{order.id} Aprovado!</b>\n"
+                    "━━━━━━━━━━━━━━━━━━━━━━\n"
+                    f"{html_decoration.quote(msg)}",
+                    reply_markup=back_home_keyboard(),
+                )
+        except Exception as exc:
+            logger.warning("Erro ao notificar cliente %s: %s", buyer_tg_id, exc)
+
+    await query.answer(f"Pedido #{order.id} aprovado!", show_alert=True)
+    await _render_admin_home(query)
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "stock"))
+async def cb_admin_stock_start(query: CallbackQuery, state: FSMContext) -> None:
+    if not _is_admin(query.from_user.id):
+        await query.answer("Acesso restrito.", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_stock_lines)
+    await safe_edit_or_send(
+        query,
+        "📥 <b>Adicionar Estoque IPTV</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        "Envie uma ou mais linhas (1 conta por linha) no formato:\n"
+        "<code>http://servidor.com:8080|usuario|senha</code>\n"
+        "ou cole a URL M3U completa:\n"
+        "<code>http://servidor.com:8080/get.php?username=u&password=p</code>",
+        back_home_keyboard(),
+    )
+
+
+@router.message(AdminStates.waiting_stock_lines)
+async def msg_admin_stock_lines(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    raw = (message.text or "").strip()
+    if not raw:
+        await message.answer("⚠️ Envie ao menos uma linha válida.")
+        return
+
+    async with get_session() as session:
+        added = await add_stock_accounts_bulk(session, raw)
+        avail = await count_available_stock(session)
+
+    await state.clear()
+    await safe_edit_or_send(
+        message,
+        f"✅ <b>Estoque Atualizado</b>\n━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"• Contas adicionadas: <code>{added}</code>\n"
+        f"• Total disponível: <code>{avail}</code>",
+        admin_home_keyboard(),
+    )
+
+
+@router.message(Command("entregar"))
+async def cmd_manual_deliver(message: Message) -> None:
+    """Uso: /entregar <order_id> <host|user|pass ou URL M3U>"""
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    parts = (message.text or "").split(maxsplit=2)
+    if len(parts) < 3 or not parts[1].isdigit():
+        await message.answer("Uso: <code>/entregar 12 http://dns:8080|usuario|senha</code>")
+        return
+
+    order_id = int(parts[1])
+    parsed = _parse_iptv_line(parts[2])
+    if not parsed:
+        await message.answer("⚠️ Formato inválido. Use <code>host|usuario|senha</code> ou URL M3U.")
+        return
+
+    async with get_session() as session:
+        order = (
+            await session.execute(select(Order).where(Order.id == order_id))
+        ).scalar_one_or_none()
+        if not order:
+            await message.answer("Pedido não encontrado.")
+            return
+        buyer = (await session.execute(select(User).where(User.id == order.user_id))).scalar_one()
+        account = IPTVAccount(
+            host=parsed["host"] or "",
+            username=parsed["username"] or "",
+            password=parsed["password"] or "",
+            m3u_url=parsed["m3u_url"],
+            is_used=True,
+            assigned_user_id=buyer.id,
+            assigned_order_id=order.id,
+            client_label=buyer.full_name,
+        )
+        session.add(account)
+        order.status = "PAID"
+        order.delivery_pending = False
+        order.delivered_summary = f"Entrega manual: {account.username}"
+        await session.commit()
+
+    if message.bot:
+        await message.bot.send_message(
+            buyer.telegram_id,
+            format_account_card(account, title=f"Acesso Liberado — Pedido #{order.id}"),
+            reply_markup=back_home_keyboard(),
+        )
+    await message.answer(f"✅ Acesso entregue ao cliente do pedido #{order_id}!")
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "broadcast"))
+async def cb_admin_broadcast_start(query: CallbackQuery, state: FSMContext) -> None:
+    if not _is_admin(query.from_user.id):
+        await query.answer("Acesso restrito.", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_broadcast_text)
+    await safe_edit_or_send(
+        query,
+        "📢 <b>Enviar Broadcast</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        "Digite a mensagem de aviso/promoção para enviar a todos os usuários ativos.\n"
+        "<i>(Envio seguro limitado a 25 msgs/s).</i>",
+        back_home_keyboard(),
+    )
+
+
+@router.message(AdminStates.waiting_broadcast_text)
+async def msg_admin_broadcast_send(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    text = (message.text or "").strip()
+    if not text:
+        await message.answer("⚠️ Mensagem vazia.")
+        return
+    await state.clear()
+
+    async with get_session() as session:
+        users = list(
+            (await session.execute(select(User).where(User.is_blocked.is_(False)))).scalars()
+        )
+
+    sent = 0
+    blocked = 0
+    safe_text = html_decoration.quote(text)
+    for user in users:
+        if not message.bot:
+            break
+        try:
+            await message.bot.send_message(
+                user.telegram_id,
+                f"📢 <b>Comunicado Brazil IPTV</b>\n━━━━━━━━━━━━━━━━━━━━━━\n{safe_text}",
+            )
+            sent += 1
+        except TelegramRetryAfter as exc:
+            await asyncio.sleep(exc.retry_after)
+            try:
+                await message.bot.send_message(
+                    user.telegram_id,
+                    f"📢 <b>Comunicado Brazil IPTV</b>\n━━━━━━━━━━━━━━━━━━━━━━\n{safe_text}",
+                )
+                sent += 1
+            except Exception as retry_exc:
+                logger.warning("Falha no reenvio para %s: %s", user.telegram_id, retry_exc)
+        except TelegramForbiddenError:
+            blocked += 1
+            async with get_session() as session:
+                await session.execute(
+                    update(User).where(User.id == user.id).values(is_blocked=True)
+                )
+                await session.commit()
+        except Exception as send_exc:
+            logger.warning("Falha no broadcast para %s: %s", user.telegram_id, send_exc)
+        await asyncio.sleep(SAFE_BROADCAST_DELAY)
+
+    await message.answer(
+        f"✅ Broadcast concluído!\n"
+        f"• Enviados: <code>{sent}</code>\n"
+        f"• Bloqueados: <code>{blocked}</code>",
+        reply_markup=admin_home_keyboard(),
+    )
