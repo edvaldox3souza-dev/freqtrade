@@ -25,21 +25,20 @@ def test_v4_custom_stoploss_logic():
     strat = RenderQuantV4_Adaptive()
     mock_trade = MagicMock()
 
-    # Cenário 1: Trade recém aberto (lucro de +1.0% ou negativo -2.0%) -> Stop fixo -5.0%
+    # Cenário 1: Trade recém aberto (lucro de +1.0% ou negativo -2.0%) -> Stop fixo -3.5%
     sl_initial = strat.custom_stoploss("BTC/USDT", mock_trade, datetime.now(), 95000.0, 0.010, False)
-    assert sl_initial == -0.050
+    assert sl_initial == -0.035
 
     sl_negative = strat.custom_stoploss("BTC/USDT", mock_trade, datetime.now(), 93000.0, -0.020, False)
-    assert sl_negative == -0.050
+    assert sl_negative == -0.035
 
-    # Cenário 2: Trade atingiu +3.0% de lucro -> Breakeven ativado (+0.6% de lucro garantido)
-    # Se lucro = +0.030, a distância até o ponto de entrada + 0.006 é: -(0.030 - 0.006) = -0.024
+    # Cenário 2: Trade atingiu +3.0% de lucro -> Breakeven ativado (+1.2% de lucro bruto garantido)
     sl_be = strat.custom_stoploss("BTC/USDT", mock_trade, datetime.now(), 97000.0, 0.030, False)
-    assert pytest.approx(sl_be, 0.0001) == -(0.030 - 0.006)
+    assert pytest.approx(sl_be, 0.0001) == -(0.030 - 0.012)
 
-    # Cenário 3: Trade atingiu +8.0% de lucro (super tendência) -> Trailing Stop de 2.0%
-    sl_trail = strat.custom_stoploss("BTC/USDT", mock_trade, datetime.now(), 102000.0, 0.080, False)
-    assert sl_trail == -0.020
+    # Cenário 3: Trade atingiu +6.0% de lucro (super tendência) -> Trailing Stop de 1.8%
+    sl_trail = strat.custom_stoploss("BTC/USDT", mock_trade, datetime.now(), 102000.0, 0.060, False)
+    assert sl_trail == -0.018
 
 
 def test_v4_stake_micro_wallet():

@@ -32,13 +32,13 @@ class RenderQuantV4_Adaptive(IStrategy):
     process_only_new_candles: bool = False
     can_short: bool = False
 
-    # Stop Loss de segurança nativo na Kraken
-    stoploss: float = -0.05
+    # Stop Loss de segurança nativo na Kraken (-3.5% para manter Risco:Retorno positivo)
+    stoploss: float = -0.035
     use_custom_stoploss: bool = True
     minimal_roi = {
-        "0": 0.15,      # ROI amplo para deixar o trailing stop conduzir o trade
-        "1440": 0.08,   # 8% após 24h
-        "2880": 0.04,   # 4% após 48h
+        "0": 0.060,     # Take profit alvo realista de +6.0%
+        "1440": 0.045,  # +4.5% após 24h
+        "2880": 0.030,  # +3.0% após 48h
     }
 
     order_types = {
@@ -61,13 +61,13 @@ class RenderQuantV4_Adaptive(IStrategy):
         return [
             {
                 "method": "CooldownPeriod",
-                "stop_duration_candles": 6,  # 24h de cooldown no mesmo par
+                "stop_duration_candles": 2,  # 8h de cooldown sem travar o bot por dias
             },
             {
                 "method": "StoplossGuard",
                 "lookback_period_candles": 18,
                 "trade_limit": 2,
-                "stop_duration_candles": 12,
+                "stop_duration_candles": 6,  # 24h de trava se 2 stops em 72h
                 "only_per_pair": True,
             },
             {
@@ -75,7 +75,7 @@ class RenderQuantV4_Adaptive(IStrategy):
                 "calculation_mode": "equity",
                 "lookback_period_candles": 84,
                 "trade_limit": 8,
-                "stop_duration_candles": 12,
+                "stop_duration_candles": 6,
                 "max_allowed_drawdown": 0.10,
             },
         ]
@@ -145,9 +145,11 @@ class RenderQuantV4_Adaptive(IStrategy):
         ker_vol = close.diff().abs().rolling(10, min_periods=10).sum().replace(0, np.nan)
         dataframe["ker"] = (ker_dir / ker_vol).clip(lower=0.0, upper=1.0).fillna(0.0)
 
-        # Distância estrutural da EMA200 e retorno 24h
+        # Distância estrutural da EMA200, MACD histograma e retorno 24h
         dataframe["ema200_dist_pct"] = ((close / dataframe["ema200"].replace(0, np.nan)) - 1.0).fillna(0.0)
         dataframe["ret_24h_pct"] = close.pct_change(6).fillna(0.0)
+        macd_line = close.ewm(span=12, adjust=False).mean() - close.ewm(span=26, adjust=False).mean()
+        dataframe["macd_hist"] = (macd_line - macd_line.ewm(span=9, adjust=False).mean()).fillna(0.0)
 
         # BTC Macro Guard (alinhado por timestamp 'date' quando disponível para evitar drift de RangeIndex)
         stake = "USDT"
@@ -160,13 +162,16 @@ class RenderQuantV4_Adaptive(IStrategy):
                 btc_df = dp.get_pair_dataframe(btc_pair, self.timeframe)
                 if btc_df is not None and not btc_df.empty:
                     btc_close = btc_df["close"]
+                    btc_ema20 = btc_close.ewm(span=20, adjust=False).mean()
                     btc_ema50 = ta.EMA(btc_df, timeperiod=50)
                     btc_change_4h = btc_close.pct_change()
+                    above20_series = (btc_close > btc_ema20)
                     above_series = (btc_close > btc_ema50)
-                    nocrash_series = (btc_change_4h > -0.04)
+                    nocrash_series = (btc_change_4h > -0.035)
                     if "date" in dataframe.columns and "date" in btc_df.columns:
                         btc_aligned = pd.DataFrame({
                             "date": pd.to_datetime(btc_df["date"], utc=True),
+                            "btc_above_ema20": above20_series.values,
                             "btc_above_ema50": above_series.values,
                             "btc_no_crash": nocrash_series.values,
                         }).sort_values("date")
@@ -176,20 +181,25 @@ class RenderQuantV4_Adaptive(IStrategy):
                         }).sort_values("date")
                         merged = pd.merge_asof(left_dates, btc_aligned, on="date", direction="backward")
                         merged = merged.set_index("_orig_idx").reindex(dataframe.index)
-                        dataframe["btc_above_ema50"] = merged["btc_above_ema50"].fillna(True).astype(bool)
+                        dataframe["btc_above_ema20"] = merged["btc_above_ema20"].fillna(False).astype(bool)
+                        dataframe["btc_above_ema50"] = merged["btc_above_ema50"].fillna(False).astype(bool)
                         dataframe["btc_no_crash"] = merged["btc_no_crash"].fillna(True).astype(bool)
                     else:
-                        dataframe["btc_above_ema50"] = above_series.reindex(dataframe.index, method="ffill").fillna(True)
+                        dataframe["btc_above_ema20"] = above20_series.reindex(dataframe.index, method="ffill").fillna(False)
+                        dataframe["btc_above_ema50"] = above_series.reindex(dataframe.index, method="ffill").fillna(False)
                         dataframe["btc_no_crash"] = nocrash_series.reindex(dataframe.index, method="ffill").fillna(True)
                 else:
-                    dataframe["btc_above_ema50"] = True
+                    dataframe["btc_above_ema20"] = False
+                    dataframe["btc_above_ema50"] = False
                     dataframe["btc_no_crash"] = True
             except Exception:
-                dataframe["btc_above_ema50"] = True
+                dataframe["btc_above_ema20"] = False
+                dataframe["btc_above_ema50"] = False
                 dataframe["btc_no_crash"] = True
         else:
+            dataframe["btc_above_ema20"] = (close > dataframe["ema20"]).fillna(False).astype(bool)
             dataframe["btc_above_ema50"] = (close > dataframe["ema50"]).fillna(False).astype(bool)
-            dataframe["btc_no_crash"] = True
+            dataframe["btc_no_crash"] = (close.pct_change() > -0.035).fillna(True).astype(bool)
 
         # Regime de mercado real: ativo acima da EMA50 e BTC saudável acima da EMA50
         dataframe["market_regime_bull"] = (
@@ -244,31 +254,57 @@ class RenderQuantV4_Adaptive(IStrategy):
         ema20 = dataframe["ema20"] if "ema20" in dataframe.columns else close
         ema50 = dataframe["ema50"] if "ema50" in dataframe.columns else dataframe.get("ema200", close)
         ema200 = dataframe["ema200"] if "ema200" in dataframe.columns else close
+        if "macd_hist" in dataframe.columns:
+            macd_hist = dataframe["macd_hist"]
+        else:
+            macd_line = close.ewm(span=12, adjust=False).mean() - close.ewm(span=26, adjust=False).mean()
+            macd_hist = macd_line - macd_line.ewm(span=9, adjust=False).mean()
 
-        # Modo 1: Mean Reversion em Fundo (Exaustão de Venda com Retração Inferior)
-        cond_reversion = (
-            (dataframe["bb_pos"] < self.bb_pos_entry)
-            & (close > ema200 * self.ema200_floor)
-            & ((dataframe["lower_wick_ratio"] >= self.min_wick_ratio) | (close > open_p))
-            & dataframe["btc_no_crash"].astype(bool)
-            & (dataframe["vol_usd_24h"] >= self.min_vol_usd_24h)
-            & (dataframe["volume"] > 0)
+        btc_above_ema20 = (
+            dataframe["btc_above_ema20"].astype(bool)
+            if "btc_above_ema20" in dataframe.columns
+            else pd.Series(False, index=dataframe.index, dtype=bool)
+        )
+        btc_above_ema50 = (
+            dataframe["btc_above_ema50"].astype(bool)
+            if "btc_above_ema50" in dataframe.columns
+            else pd.Series(False, index=dataframe.index, dtype=bool)
+        )
+        btc_no_crash = (
+            dataframe["btc_no_crash"].astype(bool)
+            if "btc_no_crash" in dataframe.columns
+            else pd.Series(True, index=dataframe.index, dtype=bool)
         )
 
-        # Modo 2: Trend Pullback (Alta Estrutural OU Retomada Sustentada Acima da EMA50)
+        # Modo 1: Trend Pullback (Alta estrutural BTC + ativo acima da EMA50 com vela verde)
         cond_pullback = (
-            ((ema50 > ema200) | ((close > ema50) & (ema20 > ema50) & (close >= ema200 * 0.82)))
+            btc_above_ema50
             & (close > ema50)
             & (dataframe["bb_pos"] <= 0.45)
             & (dataframe["rsi"] < 55)
-            & ((dataframe["lower_wick_ratio"] >= self.min_wick_ratio) | (close > open_p))
-            & dataframe["btc_no_crash"].astype(bool)
+            & (close > open_p)
+            & btc_no_crash
             & (dataframe["vol_usd_24h"] >= self.min_vol_usd_24h)
             & (dataframe["volume"] > 0)
         )
 
-        dataframe.loc[cond_reversion, "enter_long"] = 1
-        dataframe.loc[cond_reversion, "enter_tag"] = "V4:reversion"
+        # Modo 2: Reclaim de Recuperação (BTC e ativo acima da EMA20 + MACD positivo crescendo)
+        cond_reclaim = (
+            btc_above_ema20
+            & (close > ema20)
+            & (close >= ema200 * self.ema200_floor)
+            & (macd_hist > 0)
+            & (macd_hist > macd_hist.shift(1).fillna(macd_hist))
+            & (dataframe["bb_pos"] <= 0.55)
+            & (dataframe["rsi"] < 55)
+            & (close > open_p)
+            & btc_no_crash
+            & (dataframe["vol_usd_24h"] >= self.min_vol_usd_24h)
+            & (dataframe["volume"] > 0)
+        )
+
+        dataframe.loc[cond_reclaim, "enter_long"] = 1
+        dataframe.loc[cond_reclaim, "enter_tag"] = "V4:reclaim_recovery"
 
         dataframe.loc[cond_pullback, "enter_long"] = 1
         dataframe.loc[cond_pullback, "enter_tag"] = "V4:trend_pullback"
@@ -364,18 +400,17 @@ class RenderQuantV4_Adaptive(IStrategy):
         self, pair: str, trade: Trade, current_time: datetime, current_rate: float,
         current_profit: float, after_fill: bool, **kwargs: Any,
     ) -> Optional[float]:
-        """Stop-Loss Dinâmico com Breakeven Garantido e Trailing Stop."""
-        # 1. Se lucro atingir +2.5%: move stop para +0.6% (Breakeven com taxas cobertas)
-        if 0.025 <= current_profit < 0.050:
-            # Trava o stop 0.6% acima da entrada (lucro líquido mínimo garantido)
-            return -(current_profit - 0.006)
+        """Stop-Loss Dinâmico com Breakeven Real (+1.2% bruto) e Trailing Stop."""
+        # 1. Se lucro atingir +3.0%: trava stop em +1.2% (~+0.68% líquido após taxas Kraken)
+        if 0.030 <= current_profit < 0.055:
+            return -(current_profit - 0.012)
 
-        # 2. Se lucro atingir +5.0% ou mais: trailing stop de 2.0% para capturar super-tendências
-        if current_profit >= 0.050:
-            return -0.020
+        # 2. Se lucro atingir +5.5% ou mais: trailing stop de 1.8%
+        if current_profit >= 0.055:
+            return -0.018
 
-        # Caso contrário, mantém o stoploss inicial de -5.0%
-        return -0.050
+        # Caso contrário, mantém o stoploss inicial de -3.5%
+        return -0.035
 
     def custom_stake_amount(
         self, pair: str, current_time: datetime, current_rate: float,
@@ -393,7 +428,7 @@ class RenderQuantV4_Adaptive(IStrategy):
                 total_wallet = float(wallets.get_total_stake_amount())
             except Exception:
                 pass
-        stop_d = 0.05 + 0.0062
+        stop_d = 0.035 + 0.0062
         fee_buffer_pct = 0.0062
         effective_max_stake = float(max_stake) * (1.0 - fee_buffer_pct)
         stake = min((total_wallet * 0.01) / stop_d, total_wallet * 0.10, effective_max_stake)
@@ -447,9 +482,9 @@ class RenderQuantV4_Adaptive(IStrategy):
 
             open_heat = 0.0
             for t in open_tr:
-                sl = getattr(t, "stop_loss_or_limit", None) or (t.open_rate or 0) * 0.95
+                sl = getattr(t, "stop_loss_or_limit", None) or (t.open_rate or 0) * 0.965
                 open_heat += abs((t.open_rate or 0) - sl) * float(getattr(t, "amount", 0) or 0)
-            incoming = 0.05 * float(amount) * float(rate)
+            incoming = 0.035 * float(amount) * float(rate)
             from user_data.micro_risk import effective_portfolio_heat_limit
 
             max_heat = effective_portfolio_heat_limit(total_balance, 0.03)
@@ -540,7 +575,7 @@ class RenderQuantV4_Adaptive(IStrategy):
             except Exception as exc:
                 logger.debug("V4: erro ao calcular duração do trade: %s", exc)
 
-        qualifies_profit_shield = current_profit >= 0.015
+        qualifies_profit_shield = current_profit >= 0.020
         qualifies_stagnation_cut = open_minutes >= 240.0 and current_profit < 0.005
         if not (qualifies_profit_shield or qualifies_stagnation_cut):
             return None

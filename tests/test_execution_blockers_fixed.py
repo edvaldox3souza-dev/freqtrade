@@ -145,28 +145,31 @@ def test_v1_desbloqueia_pullback_recuperacao_e_early_cross_com_ker_baixo():
 
 
 def test_v4_adaptive_opera_abaixo_90pct_ema200_sem_morrer():
-    """V4 estava zerada ha 2+ semanas por exigir close > 0.90*EMA200; deve aceitar ate ~0.80*EMA200."""
+    """V4 deve operar recuperações confirmadas acima da EMA20 entre 80% e 90% da EMA200."""
     strat = RenderQuantV4_Adaptive()
     strat.dp = MagicMock()
     strat.dp.runmode = "backtest"
 
     df = pd.DataFrame({
-        "open": [86.0, 84.5, 83.2],
-        "high": [87.0, 85.0, 85.5],
-        "low": [84.0, 82.5, 82.0],
-        "close": [85.0, 83.0, 84.8],  # -15.2% abaixo da EMA200 (100.0)
+        "open": [86.0, 84.5, 84.0],
+        "high": [87.0, 85.0, 86.5],
+        "low": [84.0, 82.5, 83.5],
+        "close": [85.0, 83.0, 86.2],  # -13.8% abaixo da EMA200 (100.0), mas retomou EMA20 (85.5)
         "volume": [1000.0, 1200.0, 1500.0],
-        "ema20": [87.0, 86.0, 85.5],
+        "ema20": [87.0, 85.8, 85.5],
         "ema50": [90.0, 89.5, 89.0],
         "ema200": [100.0, 100.0, 100.0],
-        "rsi": [34.0, 29.0, 35.0],
-        "bb_pos": [0.20, 0.08, 0.14],
+        "rsi": [34.0, 29.0, 44.0],
+        "bb_pos": [0.20, 0.12, 0.42],
+        "macd_hist": [-0.2, 0.05, 0.25],
         "lower_wick_ratio": [0.20, 0.25, 0.30],
+        "btc_above_ema20": [True, True, True],
         "btc_no_crash": [True, True, True],
         "vol_usd_24h": [180_000.0, 180_000.0, 180_000.0],  # LINK liquidity
     })
     out = strat.populate_entry_trend(df, {"pair": "LINK/USDT"})
     assert out["enter_long"].iloc[-1] == 1
+    assert out["enter_tag"].iloc[-1] == "V4:reclaim_recovery"
 
 
 def test_state_store_nao_sobrescreve_neon_quando_db_falha(tmp_path):

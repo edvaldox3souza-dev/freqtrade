@@ -1049,9 +1049,9 @@ def format_estrategia_text() -> str:
     elif "V4" in active:
         gatilhos = (
             "• *Timeframe:* `4h`\n"
-            "• *Gatilho Adaptativo:* `BB_Pos < 18.0%` ou Pullback na EMA50 + Rejeição de Pavio\n"
-            "• *Piso Estrutural Adaptativo:* `Preço >= 80% da EMA200 (4h)`\n"
-            "• *Gestão de Posição:* Trailing Breakeven dinâmico"
+            "• *Gatilho Adaptativo:* `Reclaim EMA20 + MACD` (`BB <= 55%`) ou `Pullback EMA50` (`BTC > EMA50`)\n"
+            "• *Piso Estrutural:* `Preço >= 80% da EMA200 (4h)`\n"
+            "• *Stop & Gestão:* `Stop: -3.5%` | `Breakeven +1.2% em +3.0%` | `ROI: +6.0%`"
         )
     elif "V2" in active:
         gatilhos = (

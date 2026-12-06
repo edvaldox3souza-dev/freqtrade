@@ -37,18 +37,22 @@ def test_full_pipeline_v4_entry_gate_and_ai_arbitration():
         "volume": [1000.0, 1200.0, 2500.0, 3000.0],
     })
 
-    # Indicadores técnicos pré-calculados
+    # Indicadores técnicos pré-calculados para pullback/reclaim
     df["bb_lowerband"] = [95.0, 90.0, 88.0, 87.0]
     df["bb_upperband"] = [105.0, 102.0, 100.0, 98.0]
-    df["bb_pos"] = [0.40, 0.25, 0.10, 0.05]  # Última vela em 0.05 (abaixo de bb_pos_entry = 0.08)
-    df["ema200"] = [90.0, 90.0, 90.0, 90.0]  # Close (91) > EMA200 * 0.90 (81.0)
-    df["ema50"] = [92.0, 92.0, 92.0, 92.0]
+    df["bb_pos"] = [0.40, 0.25, 0.18, 0.38]
+    df["ema20"] = [93.0, 92.0, 90.5, 90.0]
+    df["ema50"] = [92.0, 92.0, 91.0, 90.5]
+    df["ema200"] = [90.0, 90.0, 90.0, 90.0]
+    df["macd_hist"] = [-0.2, -0.1, 0.1, 0.3]
     df["candle_range"] = df["high"] - df["low"]
     df["lower_wick"] = np.minimum(df["open"], df["close"]) - df["low"]
     df["lower_wick_ratio"] = df["lower_wick"] / df["candle_range"]
+    df["btc_above_ema20"] = [True, True, True, True]
+    df["btc_above_ema50"] = [True, True, True, True]
     df["btc_no_crash"] = [True, True, True, True]
     df["vol_usd_24h"] = [5_000_000.0, 5_000_000.0, 5_000_000.0, 5_000_000.0]
-    df["rsi"] = [45.0, 38.0, 32.0, 35.0]
+    df["rsi"] = [45.0, 38.0, 42.0, 48.0]
 
     # Popula sinal de entrada
     df = strat.populate_entry_trend(df, {"pair": "BTC/USDT"})

@@ -252,11 +252,50 @@ def test_v4_passes_real_bear_metrics_and_supports_ai_custom_exit():
         assert kw["vol_z"] == pytest.approx(0.35)
         assert kw["market_context"]["btc_above_ema50"] is False
 
-    # Testa custom_exit da V4 acionando consult_ai_exit em lucro >= 1.5%
+    # Testa custom_exit da V4 acionando consult_ai_exit em lucro >= 2.0%
     mock_trade = MagicMock()
     mock_trade.open_date_utc = datetime.now(UTC) - timedelta(minutes=60)
     with patch("user_data.ai_guardian.consult_ai_exit", return_value={"sair": True, "motivo": "Reversão bear", "origem": "ia"}) as m_exit:
-        exit_sig = strat.custom_exit("LINK/USDT", mock_trade, datetime.now(UTC), 83.5, 0.018)
+        exit_sig = strat.custom_exit("LINK/USDT", mock_trade, datetime.now(UTC), 83.5, 0.022)
         assert isinstance(exit_sig, str) and exit_sig.startswith("ia_eden_")
         m_exit.assert_called_once()
         assert m_exit.call_args.kwargs["regime_bull"] is False
+
+
+def test_v4_blocks_falling_knife_without_btc_ema20_and_macd_reclaim():
+    import pandas as pd
+
+    for mod in ["talib", "talib.abstract", "freqtrade", "freqtrade.persistence", "freqtrade.strategy"]:
+        if mod not in sys.modules:
+            sys.modules[mod] = MagicMock()
+
+    class MockIStrategy:
+        pass
+
+    sys.modules["freqtrade.strategy"].IStrategy = MockIStrategy
+    from user_data.strategies.RenderQuantV4_Adaptive import RenderQuantV4_Adaptive
+
+    strat = RenderQuantV4_Adaptive()
+    strat.dp = MagicMock()
+    strat.dp.runmode = "backtest"
+
+    # Mercado em bear crash: abaixo da EMA20/EMA50 e BTC abaixo da EMA20 -> NÃO pode entrar!
+    df_bear = pd.DataFrame({
+        "open": [88.0, 86.0, 83.0],
+        "high": [88.5, 86.5, 84.5],
+        "low": [84.0, 81.5, 80.5],
+        "close": [85.0, 82.0, 83.5],
+        "volume": [1000.0, 1200.0, 1500.0],
+        "ema20": [89.0, 88.0, 87.0],
+        "ema50": [94.0, 93.0, 92.0],
+        "ema200": [100.0, 100.0, 100.0],
+        "rsi": [32.0, 26.0, 30.0],
+        "bb_pos": [0.20, 0.05, 0.12],
+        "macd_hist": [-0.5, -0.6, -0.4],
+        "btc_above_ema20": [False, False, False],
+        "btc_above_ema50": [False, False, False],
+        "btc_no_crash": [True, True, True],
+        "vol_usd_24h": [500_000.0, 500_000.0, 500_000.0],
+    })
+    out_bear = strat.populate_entry_trend(df_bear, {"pair": "LINK/USDT"})
+    assert "enter_long" not in out_bear.columns or out_bear["enter_long"].fillna(0).iloc[-1] == 0
