@@ -3840,10 +3840,11 @@ async def cb_adm_marketing_agent(query: CallbackQuery):
     if query.from_user.id != ADMIN_ID:
         return
     cfg = load_marketing_config() if mkt_agent else {}
-    auto_status = "🟩 ATIVO (Postando nos Horários Nobres)" if cfg.get("auto_enabled", True) else "🔴 PAUSADO"
+    interval_min = int(float(cfg.get("interval_minutes", 30) or 30))
+    auto_status = f"🟩 ATIVO (A cada {interval_min} min • pt-BR)" if cfg.get("auto_enabled", True) else "🔴 PAUSADO"
     total_posts = cfg.get("total_posts", 0)
     last_post = cfg.get("last_post_timestamp", "Nenhum disparo ainda")
-    if last_post != "Nenhum disparo ainda":
+    if last_post and last_post != "Nenhum disparo ainda":
         try:
             dt = datetime.fromisoformat(last_post)
             last_post = dt.strftime("%d/%m/%Y às %H:%M")
@@ -3851,16 +3852,16 @@ async def cb_adm_marketing_agent(query: CallbackQuery):
             pass
 
     text = (
-        "🤖 <b>Agente Autônomo de Marketing & Divulgação — Brazil Key</b>\n"
-        "<i>Motor de IA: Eden AI v3 · Modelos Oficiais Gratuitos (Gemma & Mistral)</i>\n\n"
-        f"📡 <b>Status Operacional:</b> <code>ONLINE (Conectado à API Eden AI)</code>\n"
-        f"⚙️ <b>Disparo em Horários Nobres:</b> <code>{auto_status}</code>\n"
-        f"⏰ <b>Horários de Pico (Brasília):</b> <code>11h15 · 15h00 · 19h30</code>\n"
+        "🤖 <b>Agente Autônomo de Marketing & Divulgação — Brazil SmS</b>\n"
+        "<i>Motor de IA: Groq / Eden AI · Anúncios 100% em Português (pt-BR)</i>\n\n"
+        f"📡 <b>Bot Publicador no Canal:</b> <code>@{SUPPORT_BOT_USERNAME}</code>\n"
+        f"⚙️ <b>Disparo Automático:</b> <code>{auto_status}</code>\n"
+        f"⏱️ <b>Frequência:</b> <code>De {interval_min} em {interval_min} minutos (24h)</code>\n"
         f"📊 <b>Total de Anúncios Gerados:</b> <code>{total_posts}</code>\n"
         f"🕒 <b>Último Disparo:</b> <code>{last_post}</code>\n"
         f"🌐 <b>Canal Oficial:</b> @{CHANNEL_USERNAME}\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
-        "O agente fala no idioma nativo do usuário (<b>🇧🇷 PT-BR</b> ou <b>🇺🇸 EN-US</b>), lê os preços e estoques 100% reais da 5sim e constrói anúncios persuasivos de alta conversão com emoticons elegantes.\n\n"
+        "O bot de suporte publica automaticamente no canal sempre em <b>🇧🇷 PT-BR</b> sobre os serviços da loja, preços e estoques reais.\n\n"
         "Selecione uma ação:"
     )
 

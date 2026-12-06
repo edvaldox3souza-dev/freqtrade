@@ -40,9 +40,15 @@ FREE_MODELS = [
 
 # Configurações do Telegram
 BOT_TOKEN = os.getenv("BOT_TOKEN", "").strip()
+SUPPORT_TOKEN = os.getenv("SUPPORT_TOKEN", "").strip()
 CHANNEL_ID = os.getenv("CHANNEL_ID", "@BrazilSmSAlerts")
 BOT_USERNAME = os.getenv("BOT_USERNAME", "BrazilSmSOfficialBot")
 SUPPORT_BOT_USERNAME = os.getenv("SUPPORT_BOT_USERNAME", "BrazilSmSSuporteBot")
+WEBSITE_URL = (
+    os.getenv("WEBSITE_URL")
+    or os.getenv("RENDER_EXTERNAL_URL")
+    or "https://brazil-sms-store.onrender.com"
+).strip().rstrip("/")
 
 # Caminhos de Arquivos e Banco
 BASE_DIR = os.path.dirname(os.path.abspath(__file__))
@@ -54,7 +60,9 @@ BR_SERVICES_PATH = os.path.join(BASE_DIR, "5sim_brazil_services.json")
 HISTORY_PATH = os.path.join(DATA_DIR, "marketing_history.json")
 CONFIG_PATH = os.path.join(DATA_DIR, "marketing_config.json")
 
-# Horários Nobres Recomendados (Horário de Brasília UTC-3)
+# Intervalo padrão de divulgação automática no canal (em minutos)
+DEFAULT_INTERVAL_MINUTES = 30
+# Horários nobres mantidos apenas para compatibilidade legada caso intervalo >= 60 min
 BEST_HOURS_BRT = [11, 15, 19]
 
 
@@ -99,8 +107,10 @@ def load_marketing_config() -> dict:
     """Carrega ou inicializa a configuração do agente (priorizando banco Supabase/SQLite)."""
     default_cfg = {
         "auto_enabled": True,
-        "channel_lang": "bilingual",
-        "interval_hours": 4,
+        "channel_lang": "pt-BR",
+        "interval_minutes": DEFAULT_INTERVAL_MINUTES,
+        "interval_hours": 0.5,
+        "publisher_bot": SUPPORT_BOT_USERNAME,
         "last_post_timestamp": None,
         "last_post_date": None,
         "last_post_hour": None,
@@ -413,46 +423,55 @@ class MarketingAgent:
         ])
 
         system_prompt = (
-            "Você é o Copywriter Sênior do Brazil SmS Bot (@BrazilSmSOfficialBot) no Telegram.\n"
-            "Escreva exclusivamente em Português do Brasil (pt-BR), SEM misturar espanhol ou inglês.\n"
+            f"Você é o Copywriter Sênior oficial da Brazil SmS Store (@{BOT_USERNAME}) no Telegram.\n"
+            "Escreva 100% em Português do Brasil (pt-BR). PROIBIDO usar palavras em espanhol (ex: Atención) ou frases inteiras em inglês.\n"
             "REGRAS ESTRITAS:\n"
             "1. Retorne APENAS o texto pronto do anúncio para o Telegram (sem comentários, sem 'Título:', sem 'Imagem:', sem meta-texto).\n"
             "2. Use APENAS tags HTML válidas do Telegram: <b>, <i>, <code>. NUNCA use Markdown (** ou * ou # ou >) nem <br>/<p>/<ul>/<li>.\n"
-            "3. Use os preços e estoques EXATOS fornecidos.\n"
+            "3. Use os preços e estoques EXATOS fornecidos nos dados reais.\n"
             "4. Use emoticons estratégicos (⚡, 🔥, 💎, 📱, 💬, 💳, 🛡️, 🚀) e o divisor '━━━━━━━━━━━━━━━━━━━━━━'.\n"
-            "5. Destaque: entrega em menos de 10 segundos, PIX imediato e estorno 100% automático se o SMS não chegar."
+            f"5. Explique sempre os serviços do @{BOT_USERNAME}: WhatsApp mundial ({catalog['total_wa_countries']}+ países), "
+            f"+{catalog['total_br_services']} apps no Brasil (Telegram, Instagram, ChatGPT, Shopee, Uber, Google), "
+            "PIX instantâneo com entrega em menos de 10 segundos, estorno 100% automático se não chegar SMS, e suporte 24h."
         )
 
         size_hint = "Seja conciso (máximo 900 caracteres)." if compact else "Seja persuasivo e bem estruturado (máximo 1400 caracteres)."
         user_prompt = (
-            f"Crie um anúncio oficial para o canal @BrazilSmSAlerts.\n"
+            f"Crie um anúncio oficial em Português do Brasil (pt-BR) para o canal {CHANNEL_ID}, "
+            f"apresentando o serviço completo do bot @{BOT_USERNAME} (postado pelo suporte @{SUPPORT_BOT_USERNAME}).\n"
             f"Tema da campanha: {campaign_type.upper()}\n"
             f"{size_hint}\n\n"
             f"DADOS REAIS DE ESTOQUE E PREÇO:\n"
             f"WHATSAPP:\n{wa_text}\n\n"
-            f"SERVIÇOS POPULARES:\n{br_text}\n\n"
-            f"Finalize convidando a acessar o bot @BrazilSmSOfficialBot."
+            f"SERVIÇOS POPULARES NO BRASIL:\n{br_text}\n\n"
+            f"Website oficial: {WEBSITE_URL}\n"
+            f"Finalize convidando a comprar no @{BOT_USERNAME} ou tirar dúvidas no @{SUPPORT_BOT_USERNAME}."
         )
 
         generated, model_used = self._call_ai_sync(system_prompt, user_prompt, max_tokens=500 if compact else 700)
         if generated:
-            cfg = load_marketing_config()
-            cfg["active_model"] = model_used
-            save_marketing_config(cfg)
-            return generated
+            low_gen = generated.lower()
+            forbidden_mixed = ("atención", "look no further", "avail.)", "unlock instant", "get your virtual")
+            if not any(term in low_gen for term in forbidden_mixed):
+                cfg = load_marketing_config()
+                cfg["active_model"] = model_used
+                save_marketing_config(cfg)
+                return generated
+            logger.warning("Copy gerada fugiu de pt-BR puro; usando template oficial pt-BR.")
 
         return (
             "🔥 <b>ESTOQUE ATUALIZADO — BRAZIL SMS STORE!</b> ⚡\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "<i>Números virtuais privados prontos para ativação imediata:</i>\n\n"
-            f"💬 <b>WhatsApp Mundial:</b>\n{wa_text}\n\n"
-            f"🚀 <b>Apps Populares (Brasil):</b>\n{br_text}\n\n"
+            f"<i>Ative números virtuais privados em segundos no @{BOT_USERNAME}:</i>\n\n"
+            f"💬 <b>WhatsApp Mundial ({catalog['total_wa_countries']} países):</b>\n{wa_text}\n\n"
+            f"🚀 <b>Apps Populares no Brasil (+{catalog['total_br_services']} serviços):</b>\n{br_text}\n\n"
             "━━━━━━━━━━━━━━━━━━━━━━\n"
-            "✨ <b>Por que usar a Brazil SmS?</b>\n"
-            "• ⚡ <b>Entrega Instantânea:</b> SMS em menos de 10 segundos\n"
-            "• 💳 <b>Pagamento Fácil:</b> PIX automático na hora\n"
-            "• 🛡️ <b>Risco Zero:</b> Não recebeu o código? Estorno 100% automático\n\n"
-            "👇 <i>Acesse o @BrazilSmSOfficialBot agora e garanta o seu número:</i>"
+            "✨ <b>Como funciona o nosso serviço?</b>\n"
+            "• ⚡ <b>Entrega Instantânea:</b> código SMS em menos de 10 segundos\n"
+            "• 💳 <b>Pagamento Automático:</b> PIX na hora com liberação imediata\n"
+            "• 🛡️ <b>Garantia Risco Zero:</b> não chegou o SMS? Estorno 100% automático\n"
+            f"• 💬 <b>Suporte Oficial:</b> @{SUPPORT_BOT_USERNAME}\n\n"
+            f"👇 <i>Acesse @{BOT_USERNAME} agora e garanta seu número:</i>"
         )
 
     def generate_copy_en(self, campaign_type: str = "reabastecimento", compact: bool = False) -> str:
@@ -529,8 +548,25 @@ class MarketingAgent:
         """Versão assíncrona não bloqueante."""
         return await asyncio.to_thread(self.generate_copy, campaign_type, lang)
 
-    async def post_to_channel(self, text: str = None, campaign_type: str = "reabastecimento", lang: str = "pt-BR") -> bool:
-        """Publica o anúncio no canal oficial @BrazilSmSAlerts com fallback garantido."""
+    def _channel_senders(self, prefer_support: bool = True) -> list[tuple[str, str]]:
+        """Retorna pares (bot_label, token) com prioridade para o Bot de Suporte no canal."""
+        candidates: list[tuple[str, str]] = []
+        if prefer_support and SUPPORT_TOKEN:
+            candidates.append((f"@{SUPPORT_BOT_USERNAME}", SUPPORT_TOKEN))
+        if BOT_TOKEN:
+            candidates.append((f"@{BOT_USERNAME}", BOT_TOKEN))
+        if not prefer_support and SUPPORT_TOKEN:
+            candidates.append((f"@{SUPPORT_BOT_USERNAME}", SUPPORT_TOKEN))
+        return candidates
+
+    async def post_to_channel(
+        self,
+        text: str | None = None,
+        campaign_type: str = "reabastecimento",
+        lang: str = "pt-BR",
+        use_support_bot: bool = True,
+    ) -> bool:
+        """Publica o anúncio no canal oficial @BrazilSmSAlerts via Bot de Suporte (com fallback)."""
         if not text:
             text = await self.generate_copy_async(campaign_type, lang)
         else:
@@ -539,62 +575,66 @@ class MarketingAgent:
         if len(text) > 4000:
             text = text[:3990] + "..."
 
-        reply_markup = {
-            "inline_keyboard": [
-                [
-                    {
-                        "text": "🛍️ Acessar Loja / Shop Bot",
-                        "url": f"https://t.me/{BOT_USERNAME}?start=canal_anuncio",
-                    }
-                ],
-                [
-                    {
-                        "text": "💬 Suporte Oficial / Support 24/7",
-                        "url": f"https://t.me/{SUPPORT_BOT_USERNAME}",
-                    }
-                ],
-            ]
-        }
+        inline_rows = [
+            [
+                {
+                    "text": "🛍️ Acessar Loja Oficial",
+                    "url": f"https://t.me/{BOT_USERNAME}?start=canal_anuncio",
+                }
+            ],
+            [
+                {
+                    "text": "💬 Suporte Oficial 24h",
+                    "url": f"https://t.me/{SUPPORT_BOT_USERNAME}",
+                }
+            ],
+        ]
+        if WEBSITE_URL.startswith("https://"):
+            inline_rows.insert(1, [{"text": "🌐 Abrir Website / App", "url": WEBSITE_URL}])
 
-        url = f"https://api.telegram.org/bot{BOT_TOKEN}/sendMessage"
-        payload = {
-            "chat_id": CHANNEL_ID,
-            "text": text,
-            "parse_mode": "HTML",
-            "reply_markup": reply_markup,
-            "disable_web_page_preview": True,
-        }
+        reply_markup = {"inline_keyboard": inline_rows}
+        senders = self._channel_senders(prefer_support=use_support_bot)
+        if not senders:
+            logger.error("Nenhum token (SUPPORT_TOKEN ou BOT_TOKEN) disponível para postar no canal.")
+            return False
 
-        try:
-            async with httpx.AsyncClient(timeout=20.0) as client:
-                res = await client.post(url, json=payload)
-                data = res.json()
-                if data.get("ok"):
-                    logger.info("Anúncio postado no canal @BrazilSmSAlerts com sucesso!")
-                    self._record_post("channel", text)
-                    return True
-
-                # Se falhar por erro de entidade HTML, reenvia sem parse_mode para não perder o anúncio
-                desc = str(data.get("description", ""))
-                logger.warning(f"Erro do Telegram ao postar HTML no canal: {desc}")
-                if "parse entities" in desc.lower():
-                    fallback_payload = {
-                        "chat_id": CHANNEL_ID,
-                        "text": strip_all_tags(text),
-                        "reply_markup": reply_markup,
-                        "disable_web_page_preview": True,
-                    }
-                    res2 = await client.post(url, json=fallback_payload)
-                    data2 = res2.json()
-                    if data2.get("ok"):
-                        logger.info("Anúncio postado no canal via fallback texto puro!")
+        async with httpx.AsyncClient(timeout=20.0) as client:
+            for sender_label, token in senders:
+                url = f"https://api.telegram.org/bot{token}/sendMessage"
+                payload = {
+                    "chat_id": CHANNEL_ID,
+                    "text": text,
+                    "parse_mode": "HTML",
+                    "reply_markup": reply_markup,
+                    "disable_web_page_preview": True,
+                }
+                try:
+                    res = await client.post(url, json=payload)
+                    data = res.json()
+                    if data.get("ok"):
+                        logger.info(f"Anúncio postado em {CHANNEL_ID} por {sender_label} com sucesso!")
                         self._record_post("channel", text)
                         return True
-                    logger.error(f"Fallback no canal também falhou: {data2}")
-                return False
-        except Exception as e:
-            logger.error(f"Exceção ao postar no canal: {e}")
-            return False
+
+                    desc = str(data.get("description", ""))
+                    logger.warning(f"Erro do Telegram ao postar com {sender_label} em {CHANNEL_ID}: {desc}")
+                    if "parse entities" in desc.lower():
+                        fallback_payload = {
+                            "chat_id": CHANNEL_ID,
+                            "text": strip_all_tags(text),
+                            "reply_markup": reply_markup,
+                            "disable_web_page_preview": True,
+                        }
+                        res2 = await client.post(url, json=fallback_payload)
+                        data2 = res2.json()
+                        if data2.get("ok"):
+                            logger.info(f"Anúncio postado em {CHANNEL_ID} por {sender_label} via texto puro!")
+                            self._record_post("channel", text)
+                            return True
+                        logger.error(f"Fallback texto puro com {sender_label} falhou: {data2}")
+                except Exception as e:
+                    logger.error(f"Exceção ao postar no canal via {sender_label}: {e}")
+        return False
 
     async def send_broadcast(self, campaign_type: str = "urgencia") -> int:
         """Envia mensagem para todos os usuários cadastrados no idioma de cada um."""
@@ -702,74 +742,79 @@ class MarketingAgent:
             logger.error(f"Erro ao salvar histórico de marketing: {e}")
 
     def _should_auto_post_now(self, cfg: dict, now: datetime) -> tuple[bool, str]:
-        """Decide se deve postar agora por horário nobre OU por intervalo vencido."""
-        current_hour = now.hour
-        today_str = now.strftime("%Y-%m-%d")
+        """Decide se deve postar agora respeitando estritamente o intervalo em minutos (padrão 30m)."""
+        interval_minutes = cfg.get("interval_minutes")
+        if interval_minutes is None:
+            interval_hours = float(cfg.get("interval_hours", 0.5) or 0.5)
+            interval_minutes = max(5.0, interval_hours * 60.0)
+        else:
+            interval_minutes = max(5.0, float(interval_minutes))
 
-        # 1. Horário nobre (11h, 15h, 19h BRT) ainda não postado nesta hora
-        if current_hour in BEST_HOURS_BRT:
-            already_posted_this_hour = (
-                cfg.get("last_post_date") == today_str
-                and cfg.get("last_post_hour") == current_hour
-            )
-            if not already_posted_this_hour:
-                return True, f"horário nobre ({current_hour}h BRT)"
+        last_ts = cfg.get("last_post_timestamp")
+        if not last_ts:
+            return True, f"primeiro disparo automático (a cada {int(interval_minutes)} min)"
 
-        # 2. Intervalo vencido entre 08h e 23h BRT (garante retomada após quedas/reinícios)
-        if 8 <= current_hour <= 23:
-            interval_hours = float(cfg.get("interval_hours", 4) or 4)
-            last_ts = cfg.get("last_post_timestamp")
-            if not last_ts:
-                return True, "primeiro disparo automático"
-            try:
-                last_dt = datetime.fromisoformat(last_ts)
-                if last_dt.tzinfo is None:
-                    last_dt = last_dt.replace(tzinfo=timezone(timedelta(hours=-3)))
-                elapsed_hours = (now - last_dt).total_seconds() / 3600.0
-                if elapsed_hours >= interval_hours:
-                    return True, f"intervalo vencido ({elapsed_hours:.1f}h >= {interval_hours:.1f}h)"
-            except Exception:
-                return True, "timestamp anterior inválido"
+        try:
+            last_dt = datetime.fromisoformat(last_ts)
+            if last_dt.tzinfo is None:
+                last_dt = last_dt.replace(tzinfo=timezone(timedelta(hours=-3)))
+            elapsed_minutes = (now - last_dt).total_seconds() / 60.0
+            if elapsed_minutes >= interval_minutes:
+                return True, (
+                    f"intervalo de {int(interval_minutes)} min atingido "
+                    f"({elapsed_minutes:.1f}m >= {interval_minutes:.0f}m)"
+                )
+        except (ValueError, TypeError):
+            return True, "timestamp anterior inválido"
 
         return False, ""
 
     async def run_autonomous_loop(self) -> None:
-        """Loop autônomo permanente para publicação nos horários nobres e intervalos."""
-        logger.info("Agente Autônomo de Marketing Multilíngue iniciado (checagem a cada 60s).")
+        """Loop autônomo permanente para anúncios de 30 em 30 min em pt-BR pelo Bot de Suporte."""
+        logger.info(
+            "Agente de Divulgação no Canal iniciado (Bot: @%s | Canal: %s | Idioma: pt-BR | Checagem: 30s).",
+            SUPPORT_BOT_USERNAME,
+            CHANNEL_ID,
+        )
 
         while True:
             try:
                 cfg = load_marketing_config()
                 if not cfg.get("auto_enabled", True):
-                    await asyncio.sleep(60)
+                    await asyncio.sleep(30)
                     continue
 
                 now = get_brt_time()
                 should_post, reason = self._should_auto_post_now(cfg, now)
 
                 if should_post:
-                    logger.info(f"Disparo automático acionado ({reason}). Gerando anúncio...")
-                    campaign_cycle = ["reabastecimento", "tabela_ofertas", "recarga_saldo"]
+                    logger.info(f"Disparo automático acionado ({reason}). Gerando anúncio em pt-BR...")
+                    campaign_cycle = ["reabastecimento", "tabela_ofertas", "recarga_saldo", "garantia_e_apps"]
                     campaign_idx = cfg.get("total_posts", 0) % len(campaign_cycle)
                     c_type = campaign_cycle[campaign_idx]
-                    ch_lang = cfg.get("channel_lang", "bilingual")
+                    # Sempre em Português do Brasil (pt-BR) no canal conforme diretriz oficial
+                    ch_lang = "pt-BR"
 
-                    success = await self.post_to_channel(campaign_type=c_type, lang=ch_lang)
+                    success = await self.post_to_channel(
+                        campaign_type=c_type,
+                        lang=ch_lang,
+                        use_support_bot=True,
+                    )
                     if success:
-                        logger.info(f"Anúncio ({c_type} | {ch_lang}) publicado com sucesso no canal!")
+                        logger.info(f"Anúncio ({c_type} | {ch_lang}) publicado por @{SUPPORT_BOT_USERNAME} em {CHANNEL_ID}!")
                     else:
                         logger.warning("Falha ao publicar anúncio automático; nova tentativa em 120s.")
                         await asyncio.sleep(120)
                         continue
 
-                await asyncio.sleep(60)
+                await asyncio.sleep(30)
 
             except asyncio.CancelledError:
                 logger.info("Loop autônomo de marketing cancelado.")
                 break
             except Exception as e:
                 logger.error(f"Erro no loop de marketing: {e}", exc_info=True)
-                await asyncio.sleep(60)
+                await asyncio.sleep(30)
 
 
 if __name__ == "__main__":

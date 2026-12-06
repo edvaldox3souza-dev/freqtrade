@@ -1,10 +1,12 @@
 {
   "auto_enabled": true,
-  "channel_lang": "bilingual",
-  "interval_hours": 4,
-  "last_post_timestamp": "2026-12-01T20:30:34.371118-03:00",
-  "last_post_date": "2026-12-01",
-  "last_post_hour": 20,
-  "total_posts": 3,
+  "channel_lang": "pt-BR",
+  "interval_minutes": 30,
+  "interval_hours": 0.5,
+  "publisher_bot": "BrazilSmSSuporteBot",
+  "last_post_timestamp": null,
+  "last_post_date": null,
+  "last_post_hour": null,
+  "total_posts": 0,
   "active_model": "qwen/qwen3.8-27b"
 }
