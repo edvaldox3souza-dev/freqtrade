@@ -98,17 +98,31 @@ def build_pix_qr_png(pix_code: str | None, qr_code_base64: str | None = None) ->
     return buf.getvalue()
 
 
-async def create_pix_charge(amount_cents: int, external_ref: str) -> PixChargeResult:
+async def create_pix_charge(
+    amount_cents: int,
+    external_ref: str,
+    pushinpay_token: str | None = None,
+    pushinpay_api_url: str | None = None,
+    pix_key: str | None = None,
+    pix_receiver_name: str | None = None,
+    pix_city: str | None = None,
+    webhook_url: str | None = None,
+) -> PixChargeResult:
     """Cria cobrança PIX via PushinPay ou fallback EMV estático/manual."""
-    token = settings.PUSHINPAY_TOKEN.strip()
+    token = (pushinpay_token if pushinpay_token is not None else settings.PUSHINPAY_TOKEN).strip()
+    api_url = (
+        pushinpay_api_url if pushinpay_api_url is not None else settings.PUSHINPAY_API_URL
+    ).strip()
     if token and not token.startswith("pushinpay_token_placeholder"):
-        endpoint = f"{settings.PUSHINPAY_API_URL.rstrip('/')}/api/pix/cashIn"
+        endpoint = f"{api_url.rstrip('/')}/api/pix/cashIn"
         headers = {
             "Authorization": f"Bearer {token}",
             "Accept": "application/json",
             "Content-Type": "application/json",
         }
-        payload = {"value": max(int(amount_cents), 50), "split_rules": []}
+        payload: dict[str, object] = {"value": max(int(amount_cents), 50), "split_rules": []}
+        if webhook_url and webhook_url.startswith("https://"):
+            payload["webhook_url"] = webhook_url
         try:
             async with httpx.AsyncClient(timeout=20.0) as client:
                 resp = await client.post(endpoint, json=payload, headers=headers)
@@ -126,13 +140,17 @@ async def create_pix_charge(amount_cents: int, external_ref: str) -> PixChargeRe
         except Exception as exc:
             logger.warning("Falha ao criar PIX na PushinPay (%s). Usando fallback.", exc)
 
-    pix_key = settings.PIX_KEY.strip()
-    if pix_key:
+    eff_pix_key = (pix_key if pix_key is not None else settings.PIX_KEY).strip()
+    eff_receiver = (
+        pix_receiver_name if pix_receiver_name is not None else settings.PIX_RECEIVER_NAME
+    ).strip()
+    eff_city = (pix_city if pix_city is not None else settings.PIX_CITY).strip()
+    if eff_pix_key:
         code = build_static_pix_payload(
-            pix_key=pix_key,
+            pix_key=eff_pix_key,
             amount_cents=amount_cents,
-            receiver_name=settings.PIX_RECEIVER_NAME,
-            city=settings.PIX_CITY,
+            receiver_name=eff_receiver or "Brazil IPTV",
+            city=eff_city or "SAO PAULO",
             txid=f"IPTV{external_ref}",
         )
         return PixChargeResult(
@@ -152,12 +170,19 @@ async def create_pix_charge(amount_cents: int, external_ref: str) -> PixChargeRe
     )
 
 
-async def check_pushinpay_payment(payment_id: str) -> str:
+async def check_pushinpay_payment(
+    payment_id: str,
+    pushinpay_token: str | None = None,
+    pushinpay_api_url: str | None = None,
+) -> str:
     """Consulta pontualmente o status da transação na PushinPay (sob demanda)."""
-    token = settings.PUSHINPAY_TOKEN.strip()
+    token = (pushinpay_token if pushinpay_token is not None else settings.PUSHINPAY_TOKEN).strip()
+    api_url = (
+        pushinpay_api_url if pushinpay_api_url is not None else settings.PUSHINPAY_API_URL
+    ).strip()
     if not token:
         return "unknown"
-    endpoint = f"{settings.PUSHINPAY_API_URL.rstrip('/')}/api/transactions/{payment_id}"
+    endpoint = f"{api_url.rstrip('/')}/api/transactions/{payment_id}"
     headers = {
         "Authorization": f"Bearer {token}",
         "Accept": "application/json",
@@ -167,3 +192,27 @@ async def check_pushinpay_payment(payment_id: str) -> str:
         resp.raise_for_status()
         data = resp.json()
     return str(data.get("status", "unknown")).lower()
+
+
+async def test_pushinpay_connection(
+    pushinpay_token: str,
+    pushinpay_api_url: str = "https://api.pushinpay.com.br",
+) -> tuple[bool, str]:
+    """Valida se o Bearer Token da PushinPay é aceito sem criar cobrança real."""
+    clean = (pushinpay_token or "").strip()
+    if not clean:
+        return False, "Token PushinPay não configurado."
+    endpoint = (
+        f"{pushinpay_api_url.rstrip('/')}/api/transactions/00000000-0000-0000-0000-000000000000"
+    )
+    headers = {"Authorization": f"Bearer {clean}", "Accept": "application/json"}
+    try:
+        async with httpx.AsyncClient(timeout=12.0) as client:
+            resp = await client.get(endpoint, headers=headers)
+        if resp.status_code in (401, 403):
+            return False, f"Token rejeitado pela PushinPay (HTTP {resp.status_code})."
+        if resp.status_code in (200, 404, 422):
+            return True, f"Conexão autenticada na PushinPay (HTTP {resp.status_code})."
+        return False, f"Resposta inesperada da PushinPay (HTTP {resp.status_code})."
+    except Exception as exc:
+        return False, f"Erro ao contatar PushinPay: {exc}"

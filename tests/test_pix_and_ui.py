@@ -3,6 +3,7 @@ from bot.services.order_service import format_account_card
 from bot.services.pix_service import build_pix_qr_png, build_static_pix_payload, crc16_ccitt
 from bot.ui import (
     admin_home_keyboard,
+    admin_pix_keyboard,
     back_home_keyboard,
     catalog_keyboard,
     main_menu_keyboard,
@@ -13,6 +14,7 @@ from bot.ui import (
     reseller_pack_detail_keyboard,
     reseller_packs_keyboard,
     subscriptions_keyboard,
+    web_auth_keyboard,
 )
 
 
@@ -58,9 +60,15 @@ def test_all_keyboards_respect_mobile_and_callback_limits():
         payment_keyboard(42, allow_check=True),
         back_home_keyboard(),
         admin_home_keyboard(),
+        admin_pix_keyboard(),
+        web_auth_keyboard("https://brazil-iptv-bot.onrender.com"),
     ]
     for kb in keyboards:
         _assert_keyboard_mobile_rules(kb)
+
+    main_texts = [btn.text for row in main_menu_keyboard(1).inline_keyboard for btn in row]
+    assert "🌐 Acessar Website" in main_texts
+    assert "🔐 Login do Site" in main_texts
 
 
 def test_pix_static_emv_crc16_and_qr_png():

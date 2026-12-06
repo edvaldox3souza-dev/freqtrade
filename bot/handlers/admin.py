@@ -20,7 +20,20 @@ from bot.services.iptv_service import (
     count_available_stock,
 )
 from bot.services.order_service import confirm_order_payment, format_account_card, format_brl
-from bot.ui import admin_home_keyboard, back_home_keyboard, safe_edit_or_send
+from bot.services.pix_service import test_pushinpay_connection
+from bot.services.settings_service import (
+    KEY_PIX_KEY,
+    KEY_PUSHINPAY_TOKEN,
+    get_effective_pix_config,
+    mask_secret,
+    set_dynamic_setting,
+)
+from bot.ui import (
+    admin_home_keyboard,
+    admin_pix_keyboard,
+    back_home_keyboard,
+    safe_edit_or_send,
+)
 
 logger = logging.getLogger("brazil_iptv.admin")
 router = Router(name="admin_router")
@@ -31,6 +44,9 @@ SAFE_BROADCAST_DELAY = 0.04  # 25 msgs/s conforme limite seguro da Telegram Bot 
 class AdminStates(StatesGroup):
     waiting_stock_lines = State()
     waiting_broadcast_text = State()
+    waiting_pushinpay_token = State()
+    waiting_pix_key = State()
+    waiting_reseller_credits = State()
 
 
 def _is_admin(telegram_id: int | None) -> bool:
@@ -369,4 +385,208 @@ async def msg_admin_broadcast_send(message: Message, state: FSMContext) -> None:
         f"• Enviados: <code>{sent}</code>\n"
         f"• Bloqueados: <code>{blocked}</code>",
         reply_markup=admin_home_keyboard(),
+    )
+
+
+async def _render_pix_config(event: Message | CallbackQuery) -> None:
+    async with get_session() as session:
+        cfg = await get_effective_pix_config(session)
+    wh_base = settings.effective_website_url()
+    wh_url = f"{wh_base}/webhook/pushinpay"
+    pp_status = (
+        f"🟢 <code>{html_decoration.quote(mask_secret(cfg.pushinpay_token))}</code>"
+        if cfg.pushinpay_token
+        else "⚪ Não configurado"
+    )
+    pix_status = (
+        f"🟢 <code>{html_decoration.quote(mask_secret(cfg.pix_key))}</code>"
+        if cfg.pix_key
+        else "⚪ Não configurado"
+    )
+    text = (
+        "💳 <b>Configuração PIX &amp; PushinPay</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🔑 <b>Token PushinPay:</b> {pp_status}\n"
+        f"🏷️ <b>Chave PIX Manual:</b> {pix_status}\n"
+        f"🌐 <b>Webhook PushinPay:</b>\n<code>{html_decoration.quote(wh_url)}</code>\n\n"
+        "<i>Com o token PushinPay salvo, o PIX automático com QR Code e "
+        "baixa instantânea por webhook é ativado imediatamente.</i>"
+    )
+    await safe_edit_or_send(event, text, admin_pix_keyboard())
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "pix_cfg"))
+async def cb_admin_pix_cfg(query: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    if not _is_admin(query.from_user.id):
+        await query.answer("Acesso restrito.", show_alert=True)
+        return
+    await _render_pix_config(query)
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "set_pp"))
+async def cb_admin_set_pushinpay(query: CallbackQuery, state: FSMContext) -> None:
+    if not _is_admin(query.from_user.id):
+        await query.answer("Acesso restrito.", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_pushinpay_token)
+    await safe_edit_or_send(
+        query,
+        "🔑 <b>Configurar Token PushinPay</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        "Envie agora o seu <b>Bearer Token</b> da PushinPay.\n\n"
+        "• Para remover o token salvo, envie <code>limpar</code>\n"
+        "• Para cancelar, envie <code>/cancel</code>",
+        admin_pix_keyboard(),
+    )
+
+
+@router.message(AdminStates.waiting_pushinpay_token)
+async def msg_admin_pushinpay_token(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    raw = (message.text or "").strip()
+    if raw == "/cancel":
+        await state.clear()
+        await _render_pix_config(message)
+        return
+
+    val = "" if raw.lower() == "limpar" else raw
+    async with get_session() as session:
+        await set_dynamic_setting(session, KEY_PUSHINPAY_TOKEN, val)
+    await state.clear()
+    try:
+        await message.delete()
+    except Exception:
+        logger.debug("Não foi possível apagar mensagem com token PushinPay do chat.")
+    await _render_pix_config(message)
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "set_pix"))
+async def cb_admin_set_pix_key(query: CallbackQuery, state: FSMContext) -> None:
+    if not _is_admin(query.from_user.id):
+        await query.answer("Acesso restrito.", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_pix_key)
+    await safe_edit_or_send(
+        query,
+        "🏷️ <b>Configurar Chave PIX Manual (Fallback)</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        "Envie a chave PIX (CPF/CNPJ, E-mail, Telefone ou Chave Aleatória).\n\n"
+        "• Para limpar, envie <code>limpar</code>\n"
+        "• Para cancelar, envie <code>/cancel</code>",
+        admin_pix_keyboard(),
+    )
+
+
+@router.message(AdminStates.waiting_pix_key)
+async def msg_admin_pix_key(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    raw = (message.text or "").strip()
+    if raw == "/cancel":
+        await state.clear()
+        await _render_pix_config(message)
+        return
+
+    val = "" if raw.lower() == "limpar" else raw
+    async with get_session() as session:
+        await set_dynamic_setting(session, KEY_PIX_KEY, val)
+    await state.clear()
+    await _render_pix_config(message)
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "test_pp"))
+async def cb_admin_test_pushinpay(query: CallbackQuery) -> None:
+    if not _is_admin(query.from_user.id):
+        await query.answer("Acesso restrito.", show_alert=True)
+        return
+    async with get_session() as session:
+        cfg = await get_effective_pix_config(session)
+    _ok, info = await test_pushinpay_connection(cfg.pushinpay_token, cfg.pushinpay_api_url)
+    await query.answer(info[:190], show_alert=True)
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "resellers"))
+async def cb_admin_resellers(query: CallbackQuery, state: FSMContext) -> None:
+    if not _is_admin(query.from_user.id):
+        await query.answer("Acesso restrito.", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_reseller_credits)
+    async with get_session() as session:
+        resellers = list(
+            (
+                await session.execute(
+                    select(User)
+                    .where(User.is_reseller.is_(True))
+                    .order_by(User.reseller_credits.desc(), User.id.asc())
+                    .limit(10)
+                )
+            ).scalars()
+        )
+    lines = ["🤝 <b>Gestão de Revendedores</b>", "━━━━━━━━━━━━━━━━━━━━━━"]
+    if resellers:
+        for r in resellers:
+            w = r.web_login or "sem login web"
+            lines.append(
+                f"• <code>{r.telegram_id}</code> ({html_decoration.quote(r.full_name)}) — "
+                f"<b>{r.reseller_credits}</b> créd. • site: <code>{html_decoration.quote(w)}</code>"
+            )
+    else:
+        lines.append("Nenhum revendedor cadastrado ainda.")
+    lines.append(
+        "\nPara habilitar/adicionar créditos a um usuário, envie:\n"
+        "<code>TELEGRAM_ID QUANTIDADE</code> (ex: <code>1560345442 10</code>)\n"
+        "<i>Envie /cancel para voltar.</i>"
+    )
+    await safe_edit_or_send(query, "\n".join(lines), back_home_keyboard())
+
+
+@router.message(AdminStates.waiting_reseller_credits)
+async def msg_admin_reseller_credits(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        return
+    raw = (message.text or "").strip()
+    if raw == "/cancel":
+        await state.clear()
+        await _render_admin_home(message)
+        return
+    parts = raw.split()
+    if len(parts) != 2 or not parts[0].lstrip("-").isdigit() or not parts[1].lstrip("-").isdigit():
+        await message.answer(
+            "⚠️ Use o formato: <code>TELEGRAM_ID QUANTIDADE</code> (ex: <code>1560345442 10</code>)"
+        )
+        return
+    tg_id = int(parts[0])
+    qty = int(parts[1])
+    if qty <= 0 or qty > 10000:
+        await message.answer("⚠️ Informe uma quantidade positiva entre 1 e 10000.")
+        return
+
+    async with get_session() as session:
+        user = (
+            await session.execute(select(User).where(User.telegram_id == tg_id))
+        ).scalar_one_or_none()
+        if user is None:
+            user = User(
+                telegram_id=tg_id,
+                full_name=f"Revendedor {tg_id}",
+                is_reseller=True,
+                reseller_credits=qty,
+            )
+            session.add(user)
+        else:
+            user.is_reseller = True
+            user.reseller_credits += qty
+        await session.commit()
+        new_credits = user.reseller_credits
+
+    await state.clear()
+    await safe_edit_or_send(
+        message,
+        f"✅ <b>Revendedor Atualizado</b>\n━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"• ID Telegram: <code>{tg_id}</code>\n"
+        f"• Créditos adicionados: <code>+{qty}</code>\n"
+        f"• Saldo total de créditos: <code>{new_credits}</code>",
+        admin_home_keyboard(),
     )

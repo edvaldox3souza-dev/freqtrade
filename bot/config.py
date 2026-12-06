@@ -25,7 +25,9 @@ class Settings(BaseSettings):
     TELEGRAM_MODE: str = "auto"  # auto | webhook | polling
     WEBHOOK_BASE_URL: str = ""
     RENDER_EXTERNAL_URL: str = ""
+    WEBSITE_URL: str = ""
     TELEGRAM_WEBHOOK_SECRET: str = ""
+    WEB_SESSION_SECRET: str = ""
 
     DATABASE_URL: str = f"sqlite+aiosqlite:///{(BASE_DIR / 'brazil_iptv.db').as_posix()}"
     DB_SCHEMA: str = "brazil_iptv"
@@ -55,6 +57,13 @@ class Settings(BaseSettings):
         """Retorna URL pública base para webhook (RENDER_EXTERNAL_URL ou WEBHOOK_BASE_URL)."""
         raw = (self.WEBHOOK_BASE_URL or self.RENDER_EXTERNAL_URL or "").strip().rstrip("/")
         return raw if raw.startswith(("https://", "http://")) else ""
+
+    def effective_website_url(self) -> str:
+        """Retorna URL pública do Website (WEBSITE_URL, base do webhook ou URL padrão)."""
+        raw = (self.WEBSITE_URL or self.effective_webhook_base_url() or "").strip().rstrip("/")
+        if raw.startswith(("https://", "http://")):
+            return raw
+        return "https://brazil-iptv-bot.onrender.com"
 
     def effective_mode(self) -> str:
         """Resolve modo efetivo: webhook quando há URL pública configurada, senão polling."""

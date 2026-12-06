@@ -1,16 +1,26 @@
+import logging
+
 from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
+from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, Message
 from aiogram.utils.text_decorations import html_decoration
 
 from bot.callbacks import MenuCb
 from bot.config import settings
 from bot.database import get_session
+from bot.services.auth_service import set_user_web_credentials
 from bot.services.iptv_service import get_or_create_user
-from bot.ui import back_home_keyboard, main_menu_keyboard, safe_edit_or_send
+from bot.ui import back_home_keyboard, main_menu_keyboard, safe_edit_or_send, web_auth_keyboard
 
+logger = logging.getLogger("brazil_iptv.start")
 router = Router(name="start_router")
+
+
+class WebAuthStates(StatesGroup):
+    waiting_credentials = State()
+
 
 PLAYERS_GUIDE_TEXT = (
     "📱 <b>Apps Recomendados & Tutorial</b>\n"
@@ -76,6 +86,7 @@ async def cmd_help(message: Message, state: FSMContext) -> None:
         "• <b>/planos</b> — Ver planos de assinatura\n"
         "• <b>/catalogo</b> — Ver e buscar canais, filmes e séries\n"
         "• <b>/players</b> — Apps recomendados e tutorial\n"
+        "• <b>/site</b> — Website e login de acesso\n"
         "• <b>/revenda</b> — Acessar painel de revendedor\n"
         "• <b>/acessos</b> — Ver acessos IPTV e status online\n\n"
         f"💬 <b>Suporte:</b> {support}"
@@ -122,3 +133,110 @@ async def cb_support(query: CallbackQuery) -> None:
         "<i>Envie seu ID caso precise de verificação de pedido.</i>"
     )
     await safe_edit_or_send(query, text, back_home_keyboard())
+
+
+async def _render_web_auth(
+    event: Message | CallbackQuery, telegram_id: int, username: str | None, full_name: str
+) -> None:
+    async with get_session() as session:
+        user = await get_or_create_user(
+            session, telegram_id=telegram_id, username=username, full_name=full_name
+        )
+    site_url = settings.effective_website_url()
+    login_label = (
+        f"<code>{html_decoration.quote(user.web_login)}</code>"
+        if user.web_login
+        else "<i>Não definido ainda</i>"
+    )
+    role_label = (
+        "🤝 Revendedor + Usuário Comum"
+        if (user.is_reseller or user.reseller_credits > 0)
+        else "👤 Usuário Comum"
+    )
+    text = (
+        "🌐 <b>Website Oficial — Acesso &amp; Login</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"🔗 <b>URL do Site:</b>\n<code>{html_decoration.quote(site_url)}</code>\n\n"
+        f"👤 <b>Seu Login Web:</b> {login_label}\n"
+        f"🏷️ <b>Perfil Liberado:</b> {role_label}\n\n"
+        "• No site existem campos separados para <b>Usuário Comum</b> e <b>Revendedor</b>.\n"
+        "• Toque em <b>Definir Login/Senha</b> abaixo para criar ou alterar seu acesso."
+    )
+    await safe_edit_or_send(event, text, web_auth_keyboard(site_url))
+
+
+@router.message(Command("site"))
+async def cmd_site(message: Message, state: FSMContext) -> None:
+    await state.clear()
+    u = message.from_user
+    if u:
+        await _render_web_auth(message, u.id, u.username, u.full_name)
+
+
+@router.callback_query(MenuCb.filter(F.action == "web_auth"))
+async def cb_web_auth(query: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    u = query.from_user
+    await _render_web_auth(query, u.id, u.username, u.full_name)
+
+
+@router.callback_query(MenuCb.filter(F.action == "web_set"))
+async def cb_web_set_start(query: CallbackQuery, state: FSMContext) -> None:
+    await state.set_state(WebAuthStates.waiting_credentials)
+    await safe_edit_or_send(
+        query,
+        "🔐 <b>Definir Login e Senha do Website</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        "Envie em uma única mensagem o <b>usuário</b> e a <b>senha</b> separados por espaço.\n\n"
+        "Exemplo: <code>joaosilva MinhaSenha123</code>\n"
+        "• Usuário: mínimo 3 caracteres (letras, números, ponto, hífen ou _)\n"
+        "• Senha: mínimo 6 caracteres\n\n"
+        "<i>Envie /cancel para cancelar.</i>",
+        back_home_keyboard(),
+    )
+
+
+@router.message(WebAuthStates.waiting_credentials)
+async def msg_web_set_credentials(message: Message, state: FSMContext) -> None:
+    u = message.from_user
+    if not u:
+        return
+    raw = (message.text or "").strip()
+    if raw == "/cancel":
+        await state.clear()
+        await _render_web_auth(message, u.id, u.username, u.full_name)
+        return
+
+    parts = raw.split(maxsplit=1)
+    if len(parts) != 2:
+        await message.answer(
+            "⚠️ Envie no formato: <code>usuario senha</code> (ex: <code>joao123 SenhaForte</code>)"
+        )
+        return
+
+    raw_login, raw_password = parts[0].strip(), parts[1].strip()
+    async with get_session() as session:
+        user = await get_or_create_user(
+            session, telegram_id=u.id, username=u.username, full_name=u.full_name
+        )
+        ok, res_msg = await set_user_web_credentials(session, user, raw_login, raw_password)
+
+    if not ok:
+        await message.answer(f"⚠️ {html_decoration.quote(res_msg)}")
+        return
+
+    await state.clear()
+    try:
+        await message.delete()
+    except Exception:
+        logger.debug("Não foi possível remover mensagem com senha do usuário.")
+
+    site_url = settings.effective_website_url()
+    await message.answer(
+        "✅ <b>Acesso ao Website Salvo!</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"👤 <b>Seu Login:</b> <code>{html_decoration.quote(res_msg)}</code>\n"
+        "🔒 <b>Senha:</b> definida com segurança (a mensagem foi apagada).\n\n"
+        "Use os dados acima na aba <b>Usuário Comum</b> ou <b>Revendedor</b> do Website:",
+        reply_markup=web_auth_keyboard(site_url),
+    )

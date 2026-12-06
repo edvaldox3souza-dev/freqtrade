@@ -9,7 +9,7 @@ from aiogram.client.default import DefaultBotProperties
 from aiogram.enums import ParseMode
 from aiogram.exceptions import TelegramForbiddenError
 from aiogram.fsm.storage.memory import MemoryStorage
-from aiogram.types import BotCommand
+from aiogram.types import BotCommand, MenuButtonWebApp, WebAppInfo
 from aiogram.utils.text_decorations import html_decoration
 from aiogram.webhook.aiohttp_server import SimpleRequestHandler, setup_application
 from aiohttp import web
@@ -21,6 +21,7 @@ from bot.middlewares import ThrottlingMiddleware
 from bot.seed import ensure_seed_data
 from bot.services.iptv_service import fetch_expired_trials_to_notify
 from bot.ui import back_home_keyboard
+from bot.web_portal import register_portal_routes
 
 logging.basicConfig(
     level=logging.INFO,
@@ -30,17 +31,27 @@ logger = logging.getLogger("brazil_iptv.main")
 
 
 async def configure_bot_commands(bot: Bot) -> None:
-    """Registra menu de comandos no Telegram."""
+    """Registra menu de comandos e fixa o Website no botão de menu do Telegram."""
     commands = [
         BotCommand(command="start", description="Abrir menu principal"),
         BotCommand(command="planos", description="Ver planos IPTV"),
         BotCommand(command="catalogo", description="Ver e buscar canais, filmes e séries"),
         BotCommand(command="players", description="Apps recomendados e tutorial"),
+        BotCommand(command="site", description="Website e login de acesso"),
         BotCommand(command="revenda", description="Área do revendedor e créditos"),
         BotCommand(command="acessos", description="Meus acessos IPTV"),
         BotCommand(command="help", description="Ajuda e suporte"),
     ]
     await bot.set_my_commands(commands)
+
+    website_url = settings.effective_website_url()
+    if website_url.startswith("https://"):
+        await bot.set_chat_menu_button(
+            menu_button=MenuButtonWebApp(
+                text="🌐 Website",
+                web_app=WebAppInfo(url=website_url),
+            )
+        )
 
 
 async def trial_expiry_watcher(bot: Bot) -> None:
@@ -95,10 +106,12 @@ async def health_handler(request: web.Request) -> web.Response:
 
 
 def create_web_app(bot: Bot | None = None, dp: Dispatcher | None = None) -> web.Application:
-    """Constrói aplicação aiohttp com /health e rota /webhook quando configurada."""
+    """Constrói aplicação aiohttp com Website, /health, /webhook/pushinpay e /webhook."""
     app = web.Application()
-    app.router.add_get("/", health_handler)
+    if bot is not None:
+        app["telegram_bot"] = bot
     app.router.add_get("/health", health_handler)
+    register_portal_routes(app)
     if bot is not None and dp is not None and settings.effective_mode() == "webhook":
         secret = _derive_webhook_secret()
         handler = SimpleRequestHandler(dispatcher=dp, bot=bot, secret_token=secret)

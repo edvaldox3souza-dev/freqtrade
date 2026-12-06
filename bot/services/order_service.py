@@ -4,9 +4,11 @@ from aiogram.utils.text_decorations import html_decoration
 from sqlalchemy import select, update
 from sqlalchemy.ext.asyncio import AsyncSession
 
+from bot.config import settings
 from bot.models import IPTVAccount, Order, Plan, ResellerPackage, User
 from bot.services.iptv_service import allocate_stock_account
 from bot.services.pix_service import PixChargeResult, create_pix_charge
+from bot.services.settings_service import get_effective_pix_config
 
 
 def format_brl(cents: int) -> str:
@@ -51,6 +53,25 @@ def format_account_card(account: IPTVAccount, title: str = "Acesso IPTV Liberado
     return "\n".join(lines)
 
 
+async def _create_configured_pix(
+    session: AsyncSession, amount_cents: int, external_ref: str
+) -> PixChargeResult:
+    """Cria cobrança PIX usando credenciais efetivas do banco (/admin) ou .env."""
+    cfg = await get_effective_pix_config(session)
+    wh_base = settings.effective_webhook_base_url()
+    wh_url = f"{wh_base}/webhook/pushinpay" if wh_base.startswith("https://") else None
+    return await create_pix_charge(
+        amount_cents,
+        external_ref,
+        pushinpay_token=cfg.pushinpay_token,
+        pushinpay_api_url=cfg.pushinpay_api_url,
+        pix_key=cfg.pix_key,
+        pix_receiver_name=cfg.pix_receiver_name,
+        pix_city=cfg.pix_city,
+        webhook_url=wh_url,
+    )
+
+
 async def create_plan_order(
     session: AsyncSession, user: User, plan: Plan
 ) -> tuple[Order, PixChargeResult]:
@@ -65,7 +86,7 @@ async def create_plan_order(
     session.add(order)
     await session.flush()
 
-    pix = await create_pix_charge(plan.price_cents, str(order.id))
+    pix = await _create_configured_pix(session, plan.price_cents, str(order.id))
     order.payment_provider = pix.provider
     order.external_payment_id = pix.external_id
     order.pix_code = pix.pix_code
@@ -88,7 +109,7 @@ async def create_reseller_pack_order(
     session.add(order)
     await session.flush()
 
-    pix = await create_pix_charge(pack.price_cents, str(order.id))
+    pix = await _create_configured_pix(session, pack.price_cents, str(order.id))
     order.payment_provider = pix.provider
     order.external_payment_id = pix.external_id
     order.pix_code = pix.pix_code

@@ -139,3 +139,8 @@ async def test_health_endpoint_and_webhook_mode_detection(monkeypatch):
         assert data["status"] == "healthy"
         assert data["service"] == "brazil-iptv-bot"
         assert data["mode"] == "webhook"
+
+        resp_site = await client.get("/")
+        assert resp_site.status == 200
+        body = await resp_site.text()
+        assert "Brazil IPTV" in body

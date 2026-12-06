@@ -58,6 +58,18 @@ def main_menu_keyboard(telegram_id: int) -> InlineKeyboardMarkup:
         ],
         [
             InlineKeyboardButton(
+                text="🌐 Acessar Website",
+                url=settings.effective_website_url(),
+            )
+        ],
+        [
+            InlineKeyboardButton(
+                text="🔐 Login do Site",
+                callback_data=MenuCb(action="web_auth").pack(),
+            )
+        ],
+        [
+            InlineKeyboardButton(
                 text="📦 Meus Acessos",
                 callback_data=MenuCb(action="subs").pack(),
             ),
@@ -216,6 +228,12 @@ def reseller_menu_keyboard(credits: int) -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
+                    text="🌐 Portal Revenda",
+                    url=settings.effective_website_url(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
                     text="🏠 Menu Principal",
                     callback_data=MenuCb(action="home").pack(),
                 )
@@ -332,6 +350,26 @@ def back_home_keyboard() -> InlineKeyboardMarkup:
     )
 
 
+def web_auth_keyboard(website_url: str) -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="🌐 Abrir Website", url=website_url)],
+            [
+                InlineKeyboardButton(
+                    text="✏️ Definir Login/Senha",
+                    callback_data=MenuCb(action="web_set").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🏠 Menu Principal",
+                    callback_data=MenuCb(action="home").pack(),
+                )
+            ],
+        ]
+    )
+
+
 def admin_home_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
@@ -349,6 +387,18 @@ def admin_home_keyboard() -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
+                    text="💳 Config. PushinPay",
+                    callback_data=AdminActionCb(action="pix_cfg").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🤝 Gerir Revendedor",
+                    callback_data=AdminActionCb(action="resellers").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
                     text="📢 Enviar Broadcast",
                     callback_data=AdminActionCb(action="broadcast").pack(),
                 )
@@ -357,6 +407,37 @@ def admin_home_keyboard() -> InlineKeyboardMarkup:
                 InlineKeyboardButton(
                     text="🏠 Menu Principal",
                     callback_data=MenuCb(action="home").pack(),
+                )
+            ],
+        ]
+    )
+
+
+def admin_pix_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="🔑 Token PushinPay",
+                    callback_data=AdminActionCb(action="set_pp").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🏷️ Chave PIX Manual",
+                    callback_data=AdminActionCb(action="set_pix").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🔄 Testar PushinPay",
+                    callback_data=AdminActionCb(action="test_pp").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🔙 Painel Admin",
+                    callback_data=AdminActionCb(action="home").pack(),
                 )
             ],
         ]

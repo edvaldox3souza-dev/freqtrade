@@ -2,7 +2,9 @@ from aiogram.filters.callback_data import CallbackData
 
 
 class MenuCb(CallbackData, prefix="mn"):
-    action: str  # home | plans | subs | trial | reseller | support | catalog | players | search
+    # actions: home | plans | subs | trial | reseller | support
+    # catalog | players | search | web_auth
+    action: str
 
 
 class PlanListCb(CallbackData, prefix="pl"):
@@ -50,7 +52,9 @@ class OrderCancelCb(CallbackData, prefix="ox"):
 
 
 class AdminActionCb(CallbackData, prefix="ad"):
-    action: str  # home | pending | stock | plans | broadcast
+    action: (
+        str  # home | pending | stock | pix_cfg | set_pp | set_pix | test_pp | resellers | broadcast
+    )
 
 
 class AdminOrderCb(CallbackData, prefix="ao"):

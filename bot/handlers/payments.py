@@ -30,6 +30,7 @@ from bot.services.order_service import (
     format_brl,
 )
 from bot.services.pix_service import PixChargeResult, check_pushinpay_payment
+from bot.services.settings_service import get_effective_pix_config
 from bot.ui import back_home_keyboard, payment_keyboard, safe_edit_or_send
 
 logger = logging.getLogger("brazil_iptv.payments")
@@ -146,7 +147,12 @@ async def cb_check_order_pix(query: CallbackQuery, callback_data: OrderCheckCb) 
             return
 
         try:
-            status = await check_pushinpay_payment(order.external_payment_id)
+            cfg = await get_effective_pix_config(session)
+            status = await check_pushinpay_payment(
+                order.external_payment_id,
+                pushinpay_token=cfg.pushinpay_token,
+                pushinpay_api_url=cfg.pushinpay_api_url,
+            )
         except Exception as exc:
             logger.warning("Erro ao consultar PushinPay pedido #%s: %s", order.id, exc)
             await query.answer(

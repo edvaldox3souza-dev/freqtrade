@@ -1,0 +1,204 @@
+from unittest.mock import AsyncMock, patch
+
+from aiohttp.test_utils import TestClient, TestServer
+from sqlalchemy import select
+from sqlalchemy.ext.asyncio import AsyncSession, async_sessionmaker, create_async_engine
+
+from bot.main import create_web_app
+from bot.models import Base, IPTVAccount, Order, Plan, User
+from bot.seed import ensure_seed_data
+from bot.services.auth_service import authenticate_portal_user, set_user_web_credentials
+from bot.services.dispatcharr_service import DispatcharrProvisionResult
+from bot.services.iptv_service import get_or_create_user
+from bot.services.order_service import create_plan_order
+from bot.services.settings_service import (
+    KEY_PIX_KEY,
+    KEY_PUSHINPAY_TOKEN,
+    get_effective_pix_config,
+    mask_secret,
+    set_dynamic_setting,
+)
+
+
+async def test_dynamic_pix_settings_override_env_and_mask(db_session):
+    assert mask_secret("") == "Não configurado"
+    assert mask_secret("1234567890abcdef") == "1234••••••cdef"
+
+    await set_dynamic_setting(db_session, KEY_PUSHINPAY_TOKEN, "pp_live_token_123456")
+    await set_dynamic_setting(db_session, KEY_PIX_KEY, "pix@braziliptv.com.br")
+
+    cfg = await get_effective_pix_config(db_session)
+    assert cfg.pushinpay_token == "pp_live_token_123456"
+    assert cfg.pix_key == "pix@braziliptv.com.br"
+
+
+async def test_portal_auth_separates_common_user_and_reseller(db_session):
+    user = await get_or_create_user(
+        db_session, telegram_id=7001, username="cliweb", full_name="Cliente Web"
+    )
+    ok, _ = await set_user_web_credentials(db_session, user, "cliente7001", "SenhaSegura1")
+    assert ok is True
+
+    # Login comum funciona
+    auth_u, _, found_u = await authenticate_portal_user(
+        db_session, "user", "cliente7001", "SenhaSegura1"
+    )
+    assert auth_u is True and found_u is not None
+
+    # Usuário comum NÃO entra no portal de Revendedor
+    auth_r_fail, msg_r_fail, _ = await authenticate_portal_user(
+        db_session, "reseller", "cliente7001", "SenhaSegura1"
+    )
+    assert auth_r_fail is False
+    assert "Revendedor" in msg_r_fail
+
+    # Também pode logar como usuário comum com credencial IPTV ativa entregue pelo bot
+    acc = IPTVAccount(
+        host="https://dispatcharr.go.altare.global",
+        username="trial_abc123",
+        password="iptvpass99",
+        is_trial=True,
+        is_used=True,
+        assigned_user_id=user.id,
+    )
+    db_session.add(acc)
+    await db_session.commit()
+
+    auth_iptv, _, found_iptv = await authenticate_portal_user(
+        db_session, "user", "trial_abc123", "iptvpass99"
+    )
+    assert auth_iptv is True and found_iptv is not None and found_iptv.id == user.id
+
+    # Senha IPTV não loga no painel de revendedor
+    auth_iptv_r, _, _ = await authenticate_portal_user(
+        db_session, "reseller", "trial_abc123", "iptvpass99"
+    )
+    assert auth_iptv_r is False
+
+    # Habilitando usuário como revendedor -> passa a autenticar na aba Revendedor
+    user.is_reseller = True
+    user.reseller_credits = 3
+    await db_session.commit()
+    auth_r_ok, _, found_r = await authenticate_portal_user(
+        db_session, "reseller", "cliente7001", "SenhaSegura1"
+    )
+    assert auth_r_ok is True and found_r is not None
+
+
+async def test_web_portal_endpoints_and_pushinpay_webhook(tmp_path, monkeypatch):
+    db_path = tmp_path / "portal.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_path.as_posix()}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+
+    from contextlib import asynccontextmanager
+
+    @asynccontextmanager
+    async def _test_get_session():
+        async with session_factory() as sess:
+            yield sess
+
+    monkeypatch.setattr("bot.web_portal.get_session", _test_get_session)
+
+    async with session_factory() as setup_sess:
+        await ensure_seed_data(setup_sess)
+        reseller = await get_or_create_user(
+            setup_sess, telegram_id=8001, username="revweb", full_name="Revendedor Web"
+        )
+        reseller.is_reseller = True
+        reseller.reseller_credits = 5
+        await setup_sess.commit()
+        ok, _ = await set_user_web_credentials(setup_sess, reseller, "revendedor1", "RevPass123")
+        assert ok is True
+
+        buyer = await get_or_create_user(
+            setup_sess, telegram_id=8002, username="comprador", full_name="Comprador PIX"
+        )
+        plan = (
+            await setup_sess.execute(select(Plan).order_by(Plan.id.asc()).limit(1))
+        ).scalar_one()
+        order, _ = await create_plan_order(setup_sess, buyer, plan)
+        order.payment_provider = "PUSHINPAY"
+        order.external_payment_id = "pp_tx_999"
+        await setup_sess.commit()
+        order_id = order.id
+
+    fake_prov = DispatcharrProvisionResult(
+        user_id=501,
+        host="https://dispatcharr.go.altare.global",
+        username="rev_user_501",
+        password="revpass501",
+        m3u_url="https://dispatcharr.go.altare.global/get.php?username=rev_user_501&password=revpass501",
+        epg_url="https://dispatcharr.go.altare.global/xmltv.php?username=rev_user_501&password=revpass501",
+        max_connections=1,
+    )
+
+    app = create_web_app()
+    async with TestClient(TestServer(app)) as client:
+        # 1. Página inicial tem ambos os formulários separados
+        r_idx = await client.get("/")
+        assert r_idx.status == 200
+        html_body = await r_idx.text()
+        assert "Login Usuário Comum" in html_body
+        assert "Login do Revendedor" in html_body
+
+        # 2. Catálogo público
+        r_pub = await client.get("/api/public/info")
+        assert r_pub.status == 200
+        pub_json = await r_pub.json()
+        assert len(pub_json["plans"]) >= 5
+
+        # 3. Login revendedor + gerar acesso consumindo 1 crédito
+        r_login = await client.post(
+            "/api/login",
+            json={"portal": "reseller", "login": "revendedor1", "password": "RevPass123"},
+        )
+        assert r_login.status == 200
+
+        r_me = await client.get("/api/me")
+        assert r_me.status == 200
+        me_json = await r_me.json()
+        assert me_json["role"] == "reseller"
+        assert me_json["user"]["reseller_credits"] == 5
+
+        with patch(
+            "bot.services.iptv_service.provision_dispatcharr_user",
+            new=AsyncMock(return_value=fake_prov),
+        ):
+            r_gen = await client.post("/api/reseller/generate", json={"client_label": "Carlos"})
+        assert r_gen.status == 200
+        gen_json = await r_gen.json()
+        assert gen_json["credits"] == 4
+        assert gen_json["account"]["username"] == "rev_user_501"
+
+        # 4. Webhook PushinPay valida API externa e confirma pedido idempotentemente
+        with (
+            patch(
+                "bot.web_portal.check_pushinpay_payment",
+                new=AsyncMock(return_value="paid"),
+            ),
+            patch(
+                "bot.services.iptv_service.provision_dispatcharr_user",
+                new=AsyncMock(return_value=fake_prov),
+            ),
+        ):
+            r_wh = await client.post(
+                "/webhook/pushinpay", json={"id": "pp_tx_999", "status": "paid"}
+            )
+        assert r_wh.status == 200
+        wh_json = await r_wh.json()
+        assert wh_json["confirmed"] is True
+
+    async with session_factory() as check_sess:
+        refreshed_order = (
+            await check_sess.execute(select(Order).where(Order.id == order_id))
+        ).scalar_one()
+        assert refreshed_order.status == "PAID"
+        rev_refreshed = (
+            await check_sess.execute(select(User).where(User.telegram_id == 8001))
+        ).scalar_one()
+        assert rev_refreshed.reseller_credits == 4
+
+    await engine.dispose()
