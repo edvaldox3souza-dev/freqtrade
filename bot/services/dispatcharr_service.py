@@ -1,3 +1,4 @@
+import asyncio
 import logging
 import secrets
 import time
@@ -31,6 +32,7 @@ class DispatcharrCatalogStats:
 
 _stats_cache: tuple[float, DispatcharrCatalogStats] | None = None
 _CACHE_TTL_SECONDS = 300.0
+_MAX_STALE_SECONDS = 1800.0
 
 
 def _is_enabled() -> bool:
@@ -77,15 +79,16 @@ async def provision_dispatcharr_user(
     }
 
     try:
-        async with httpx.AsyncClient(timeout=20.0, headers=_headers()) as client:
+        async with httpx.AsyncClient(timeout=15.0, headers=_headers()) as client:
             resp = await client.post(f"{base}/api/accounts/users/", json=payload)
             resp.raise_for_status()
             data = resp.json()
+        if not isinstance(data, dict) or data.get("id") is None:
+            raise ValueError("Resposta do Dispatcharr sem campo id válido")
+        user_id = int(data["id"])
     except Exception as exc:
         logger.error("Erro ao provisionar usuário no Dispatcharr: %s", exc)
         return None
-
-    user_id = int(data["id"])
     m3u_url = f"{base}/get.php?username={username}&password={password}&type=m3u_plus&output=ts"
     epg_url = f"{base}/xmltv.php?username={username}&password={password}"
     return DispatcharrProvisionResult(
@@ -125,20 +128,35 @@ async def get_catalog_stats(force_refresh: bool = False) -> DispatcharrCatalogSt
 
     base = _base_url()
     try:
-        async with httpx.AsyncClient(timeout=20.0, headers=_headers()) as client:
-            r_ch = await client.get(f"{base}/api/channels/channels/summary/")
-            r_mv = await client.get(f"{base}/api/vod/movies/?page_size=1")
-            r_sr = await client.get(f"{base}/api/vod/series/?page_size=1")
-            r_cat = await client.get(f"{base}/api/vod/categories/")
+        async with httpx.AsyncClient(timeout=10.0, headers=_headers()) as client:
+            r_ch, r_mv, r_sr, r_cat = await asyncio.gather(
+                client.get(f"{base}/api/channels/channels/summary/"),
+                client.get(f"{base}/api/vod/movies/?page_size=1"),
+                client.get(f"{base}/api/vod/series/?page_size=1"),
+                client.get(f"{base}/api/vod/categories/"),
+            )
             r_ch.raise_for_status()
             r_mv.raise_for_status()
             r_sr.raise_for_status()
             r_cat.raise_for_status()
 
-            channels_count = len(r_ch.json())
-            movies_count = int(r_mv.json().get("count", 0))
-            series_count = int(r_sr.json().get("count", 0))
-            cats = [str(c.get("name", "")).strip() for c in r_cat.json() if c.get("name")]
+            ch_data = r_ch.json()
+            mv_data = r_mv.json()
+            sr_data = r_sr.json()
+            cat_data = r_cat.json()
+
+            channels_count = len(ch_data) if isinstance(ch_data, list) else 0
+            movies_count = int(mv_data.get("count", 0)) if isinstance(mv_data, dict) else 0
+            series_count = int(sr_data.get("count", 0)) if isinstance(sr_data, dict) else 0
+            cats = (
+                [
+                    str(c.get("name", "")).strip()
+                    for c in cat_data
+                    if isinstance(c, dict) and c.get("name")
+                ]
+                if isinstance(cat_data, list)
+                else []
+            )
             stats = DispatcharrCatalogStats(
                 channels_count=channels_count,
                 movies_count=movies_count,
@@ -149,7 +167,9 @@ async def get_catalog_stats(force_refresh: bool = False) -> DispatcharrCatalogSt
             return stats
     except Exception as exc:
         logger.warning("Falha ao obter estatísticas do Dispatcharr: %s", exc)
-        return _stats_cache[1] if _stats_cache else None
+        if _stats_cache and (now - _stats_cache[0]) < _MAX_STALE_SECONDS:
+            return _stats_cache[1]
+        return None
 
 
 async def search_catalog(query: str, limit: int = 5) -> dict[str, list[str]]:
@@ -162,34 +182,42 @@ async def search_catalog(query: str, limit: int = 5) -> dict[str, list[str]]:
     base = _base_url()
     q_low = clean_q.lower()
     try:
-        async with httpx.AsyncClient(timeout=20.0, headers=_headers()) as client:
-            r_mv = await client.get(
-                f"{base}/api/vod/movies/", params={"search": clean_q, "page_size": limit}
+        async with httpx.AsyncClient(timeout=10.0, headers=_headers()) as client:
+            r_mv, r_sr, r_ch = await asyncio.gather(
+                client.get(
+                    f"{base}/api/vod/movies/", params={"search": clean_q, "page_size": limit}
+                ),
+                client.get(
+                    f"{base}/api/vod/series/", params={"search": clean_q, "page_size": limit}
+                ),
+                client.get(f"{base}/api/channels/channels/summary/"),
             )
-            r_sr = await client.get(
-                f"{base}/api/vod/series/", params={"search": clean_q, "page_size": limit}
-            )
-            r_ch = await client.get(f"{base}/api/channels/channels/summary/")
 
             if r_mv.status_code == 200:
-                result["movies"] = [
-                    str(item.get("name", ""))
-                    for item in r_mv.json().get("results", [])[:limit]
-                    if item.get("name")
-                ]
+                mv_json = r_mv.json()
+                if isinstance(mv_json, dict):
+                    result["movies"] = [
+                        str(item.get("name", ""))
+                        for item in mv_json.get("results", [])[:limit]
+                        if isinstance(item, dict) and item.get("name")
+                    ]
             if r_sr.status_code == 200:
-                result["series"] = [
-                    str(item.get("name", ""))
-                    for item in r_sr.json().get("results", [])[:limit]
-                    if item.get("name")
-                ]
+                sr_json = r_sr.json()
+                if isinstance(sr_json, dict):
+                    result["series"] = [
+                        str(item.get("name", ""))
+                        for item in sr_json.get("results", [])[:limit]
+                        if isinstance(item, dict) and item.get("name")
+                    ]
             if r_ch.status_code == 200:
-                matched = [
-                    str(ch.get("name", ""))
-                    for ch in r_ch.json()
-                    if q_low in str(ch.get("name", "")).lower()
-                ]
-                result["channels"] = matched[:limit]
+                ch_json = r_ch.json()
+                if isinstance(ch_json, list):
+                    matched = [
+                        str(ch.get("name", ""))
+                        for ch in ch_json
+                        if isinstance(ch, dict) and q_low in str(ch.get("name", "")).lower()
+                    ]
+                    result["channels"] = matched[:limit]
     except Exception as exc:
         logger.warning("Erro ao buscar catálogo no Dispatcharr: %s", exc)
 

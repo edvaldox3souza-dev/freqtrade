@@ -261,3 +261,42 @@ async def test_reseller_client_iptv_cannot_login_as_reseller_and_xtream_malforme
         st = await get_player_status("https://dispatcharr.go.altare.global", "u", "p")
     assert st is not None
     assert st.auth_ok is False
+
+
+async def test_adversarial_json_array_and_dispatcharr_missing_id(tmp_path):
+    from bot.services.dispatcharr_service import provision_dispatcharr_user
+
+    # 1. Dispatcharr respondendo 200 sem campo 'id' não deve levantar KeyError
+    class NoIdResp:
+        status_code = 200
+
+        def raise_for_status(self):
+            return None
+
+        def json(self):
+            return {"detail": "unexpected ok without id"}
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def post(self, *args, **kwargs):
+            return NoIdResp()
+
+    with (
+        patch("bot.services.dispatcharr_service._is_enabled", return_value=True),
+        patch("bot.services.dispatcharr_service.httpx.AsyncClient", return_value=FakeClient()),
+    ):
+        res = await provision_dispatcharr_user()
+    assert res is None
+
+    # 2. POST /api/login com lista JSON '[]' deve retornar 400 (nunca 500)
+    app = create_web_app()
+    async with TestClient(TestServer(app)) as client:
+        r_bad = await client.post("/api/login", json=[])
+        assert r_bad.status == 400
+        r_wh_bad = await client.post("/webhook/pushinpay", json=["x"])
+        assert r_wh_bad.status == 200

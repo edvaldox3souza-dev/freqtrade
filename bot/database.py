@@ -102,10 +102,21 @@ async def init_db(target_engine: AsyncEngine | None = None) -> None:
     if not _SCHEMA_RE.match(schema):
         raise ValueError(f"DB_SCHEMA inválido: {schema!r}")
 
-    # Em PostgreSQL/Supabase garantimos criação do schema (quando permitido) e search_path ativo.
-    async with eng.begin() as conn:
+    # Verifica se o schema já existe; tenta criar apenas se ausente em transação isolada
+    # para nunca deixar a transação principal em estado ABORTED por falta de permissão DDL.
+    async with eng.connect() as conn:
+        exists = (
+            await conn.execute(
+                text("SELECT 1 FROM information_schema.schemata WHERE schema_name = :schema"),
+                {"schema": schema},
+            )
+        ).scalar_one_or_none()
+    if not exists:
         with contextlib.suppress(Exception):
-            await conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
+            async with eng.begin() as ddl_conn:
+                await ddl_conn.execute(text(f'CREATE SCHEMA IF NOT EXISTS "{schema}"'))
+
+    async with eng.begin() as conn:
         await conn.execute(text(f'SET search_path TO "{schema}", public'))
         await conn.run_sync(Base.metadata.create_all)
 

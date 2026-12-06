@@ -139,6 +139,8 @@ async def login_handler(request: web.Request) -> web.Response:
         data = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "Requisição JSON inválida."}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "Payload JSON inválido."}, status=400)
 
     portal = str(data.get("portal", "user")).strip().lower()
     if portal not in ("user", "reseller"):
@@ -356,6 +358,8 @@ async def reseller_generate_handler(request: web.Request) -> web.Response:
         data = await request.json()
     except Exception:
         return web.json_response({"ok": False, "error": "JSON inválido."}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "Payload JSON inválido."}, status=400)
 
     client_label = str(data.get("client_label", "")).strip()
     if len(client_label) < 2:
@@ -390,6 +394,8 @@ async def pushinpay_webhook_handler(request: web.Request) -> web.Response:
     except Exception:
         post_data = await request.post()
         body = dict(post_data)
+    if not isinstance(body, dict):
+        return web.json_response({"ok": True, "ignored": "invalid_payload"})
 
     nested = body.get("data") if isinstance(body.get("data"), dict) else {}
     payment_id = str(
