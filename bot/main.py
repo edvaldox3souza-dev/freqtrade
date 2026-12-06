@@ -20,6 +20,7 @@ from bot.handlers import setup_routers
 from bot.middlewares import ThrottlingMiddleware
 from bot.seed import ensure_seed_data
 from bot.services.iptv_service import fetch_expired_trials_to_notify
+from bot.services.keepalive import keepalive_service
 from bot.ui import back_home_keyboard
 from bot.web_portal import register_portal_routes
 
@@ -85,13 +86,14 @@ def _derive_webhook_secret() -> str:
 
 
 async def health_handler(request: web.Request) -> web.Response:
-    """Healthcheck HTTP exigido pelo Render e orquestradores."""
+    """Healthcheck HTTP exigido pelo Render e pelo Keep-Alive."""
     return web.json_response(
         {
             "status": "healthy",
             "service": "brazil-iptv-bot",
             "bot": f"@{settings.BOT_USERNAME}",
             "mode": settings.effective_mode(),
+            "keepalive": keepalive_service.get_stats(),
             "timestamp": datetime.now(UTC).isoformat(),
         }
     )
@@ -134,8 +136,18 @@ async def run_bot() -> None:
         await ensure_seed_data(session)
 
     bot, dp = build_bot_and_dispatcher()
-    await configure_bot_commands(bot)
     mode = settings.effective_mode()
+
+    # Sobe servidor HTTP imediatamente após DB pronto para responder /health e /webhook
+    app = create_web_app(bot=bot, dp=dp)
+    runner = web.AppRunner(app)
+    await runner.setup()
+    site = web.TCPSite(runner, host=settings.HOST, port=settings.PORT)
+    await site.start()
+
+    await configure_bot_commands(bot)
+    if settings.KEEPALIVE_ENABLED:
+        keepalive_service.start()
 
     if mode == "webhook":
         base_url = settings.effective_webhook_base_url()
@@ -146,11 +158,6 @@ async def run_bot() -> None:
             secret_token=secret,
             drop_pending_updates=settings.DROP_PENDING_UPDATES,
         )
-        app = create_web_app(bot=bot, dp=dp)
-        runner = web.AppRunner(app)
-        await runner.setup()
-        site = web.TCPSite(runner, host=settings.HOST, port=settings.PORT)
-        await site.start()
         watcher_task = asyncio.create_task(trial_expiry_watcher(bot))
         logger.info(
             "Brazil IPTV Bot (@%s) ONLINE em modo webhook (%s) na porta %s.",
@@ -161,6 +168,7 @@ async def run_bot() -> None:
         try:
             await asyncio.Event().wait()
         finally:
+            await keepalive_service.stop()
             watcher_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await watcher_task
@@ -171,12 +179,6 @@ async def run_bot() -> None:
         return
 
     # Modo polling (local ou container com /health HTTP paralelo)
-    app = create_web_app()
-    runner = web.AppRunner(app)
-    await runner.setup()
-    site = web.TCPSite(runner, host=settings.HOST, port=settings.PORT)
-    await site.start()
-
     await bot.delete_webhook(drop_pending_updates=settings.DROP_PENDING_UPDATES)
     watcher_task = asyncio.create_task(trial_expiry_watcher(bot))
     logger.info(
@@ -187,6 +189,7 @@ async def run_bot() -> None:
     try:
         await dp.start_polling(bot)
     finally:
+        await keepalive_service.stop()
         watcher_task.cancel()
         with contextlib.suppress(asyncio.CancelledError):
             await watcher_task

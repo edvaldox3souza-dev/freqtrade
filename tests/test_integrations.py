@@ -13,6 +13,7 @@ from bot.services.iptv_service import (
     fetch_expired_trials_to_notify,
     get_or_create_user,
 )
+from bot.services.keepalive import KeepAliveService
 from bot.services.xtream_service import get_player_status
 
 
@@ -139,8 +140,35 @@ async def test_health_endpoint_and_webhook_mode_detection(monkeypatch):
         assert data["status"] == "healthy"
         assert data["service"] == "brazil-iptv-bot"
         assert data["mode"] == "webhook"
+        assert "keepalive" in data
 
         resp_site = await client.get("/")
         assert resp_site.status == 200
         body = await resp_site.text()
         assert "Brazil IPTV" in body
+
+
+async def test_keepalive_service_pings_public_url():
+    ka = KeepAliveService(interval_seconds=180, ping_public_url=True)
+
+    class FakeResp:
+        status_code = 200
+
+    class FakeClient:
+        async def __aenter__(self):
+            return self
+
+        async def __aexit__(self, *args):
+            return False
+
+        async def get(self, url, headers=None):
+            assert url.endswith("/health")
+            return FakeResp()
+
+    with patch("bot.services.keepalive.httpx.AsyncClient", return_value=FakeClient()):
+        ok = await ka.ping_once()
+
+    assert ok is True
+    stats = ka.get_stats()
+    assert stats["successful_pings"] == 1
+    assert stats["failed_pings"] == 0

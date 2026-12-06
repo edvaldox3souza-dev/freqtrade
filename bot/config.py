@@ -53,6 +53,11 @@ class Settings(BaseSettings):
     THROTTLE_RATE_SECONDS: float = 0.6
     TRIAL_CHECK_INTERVAL_SECONDS: int = 60
 
+    # Keep-Alive anti-hibernação (Render Free 15 min idle window)
+    KEEPALIVE_ENABLED: bool = True
+    KEEPALIVE_INTERVAL_SECONDS: int = 180
+    KEEPALIVE_PING_PUBLIC_URL: bool = True
+
     def effective_webhook_base_url(self) -> str:
         """Retorna URL pública base para webhook (RENDER_EXTERNAL_URL ou WEBHOOK_BASE_URL)."""
         raw = (self.WEBHOOK_BASE_URL or self.RENDER_EXTERNAL_URL or "").strip().rstrip("/")
