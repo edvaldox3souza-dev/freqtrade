@@ -31,8 +31,8 @@ class Settings(BaseSettings):
     ADMIN_WEB_LOGIN: str = "admin"
     ADMIN_WEB_PASSWORD: str = ""
     APK_DOWNLOAD_URL: str = ""
-    APP_VERSION_CODE: int = 2
-    APP_VERSION_NAME: str = "2.0.0"
+    APP_VERSION_CODE: int = 3
+    APP_VERSION_NAME: str = "2.1.0"
 
     DATABASE_URL: str = f"sqlite+aiosqlite:///{(BASE_DIR / 'brazil_iptv.db').as_posix()}"
     DB_SCHEMA: str = "brazil_iptv"
