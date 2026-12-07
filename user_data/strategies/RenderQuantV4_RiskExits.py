@@ -102,7 +102,7 @@ class RenderQuantV4_RiskExits(IStrategy):
    # os parâmetros originais aprovados (fail-closed) e regista-se o erro.
    # Nunca se mudam parâmetros "a quente" com o bot a correr.
    def __init__(self, config: dict) -> None:
-          super(.__init__(config))
+          super().__init__(config)
       self._tuned_cooldown_candles = 3
 self._tuned_sg_trade_limit = 3
 self._tuned_sg_stop_duration_candles = 6
