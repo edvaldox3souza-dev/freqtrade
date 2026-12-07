@@ -1930,7 +1930,7 @@ def install_pt_br_hooks() -> None:
 
 
 
-        async def _unkiorra_error_handler(update, context) -> None:
+    async def _unkiorra_error_handler(update, context) -> None:
         """Loga erros do Telegram sem derrubar o callback (ex.: NetworkError)."""
         exc = getattr(context, "error", None)
         print(f"[telegram] Erro nao tratado no Application: {type(exc).__name__}: {exc}", flush=True)
