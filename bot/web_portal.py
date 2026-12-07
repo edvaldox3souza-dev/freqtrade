@@ -734,6 +734,7 @@ def register_portal_routes(app: web.Application) -> None:
     app.router.add_get("/api/app/me", app_me_handler)
     app.router.add_get("/api/app/catalog", app_catalog_handler)
     app.router.add_get("/api/app/plans", app_plans_handler)
+    app.router.add_get("/api/app/version", app_version_handler)
     app.router.add_post("/api/app/orders/pix", app_create_pix_order_handler)
     app.router.add_get("/api/app/orders/{order_id}/status", app_order_status_handler)
     app.router.add_post("/webhook/pushinpay", pushinpay_webhook_handler)
@@ -1279,6 +1280,26 @@ async def app_catalog_handler(request: web.Request) -> web.Response:
             "by_category": summary["by_category"],
             "groups": groups,
             "items": [serialize_channel(it) for it in items],
+        }
+    )
+
+
+async def app_version_handler(request: web.Request) -> web.Response:
+    """Retorna versão mais recente do APK e URL de download para auto-atualização."""
+    async with get_session() as session:
+        ext_url = await get_effective_apk_url(session)
+    apk_available = has_local_apk_file() or bool(ext_url)
+    base = settings.effective_website_url().rstrip("/")
+    dl_url = f"{base}/download/apk" if has_local_apk_file() else ext_url
+    return web.json_response(
+        {
+            "ok": True,
+            "version_code": settings.APP_VERSION_CODE,
+            "version_name": settings.APP_VERSION_NAME,
+            "apk_available": apk_available,
+            "apk_url": dl_url,
+            "bot_username": settings.BOT_USERNAME or "BrazilIPTVBot",
+            "release_notes": "Nova versão disponível com melhorias de layout e player.",
         }
     )
 

@@ -169,6 +169,12 @@ async def test_admin_channels_rbac_and_app_api_flow(monkeypatch, tmp_path):
         assert r_st.status == 200
         assert (await r_st.json())["ok"] is True
 
+        r_ver = await client.get("/api/app/version")
+        assert r_ver.status == 200
+        d_ver = await r_ver.json()
+        assert d_ver["ok"] is True
+        assert d_ver["version_code"] >= 2
+
     await engine.dispose()
 
 

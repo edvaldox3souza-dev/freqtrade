@@ -311,10 +311,25 @@ async def list_channels(
     safe_limit = max(1, min(int(limit), 2000))
     stmt = stmt.order_by(
         ChannelItem.category.asc(),
-        ChannelItem.group_title.asc(),
-        ChannelItem.title.asc(),
+        ChannelItem.sort_order.asc(),
+        ChannelItem.id.asc(),
     ).limit(safe_limit)
-    return list((await session.execute(stmt)).scalars().all())
+    rows = list((await session.execute(stmt)).scalars().all())
+    # Prioriza itens com capa (logo_url) e grupos de Lançamentos para manter o catálogo atrativo
+    rows.sort(
+        key=lambda r: (
+            0
+            if (
+                "lançamento" in r.group_title.lower()
+                or "lancamento" in r.group_title.lower()
+            )
+            else 1,
+            0 if (r.logo_url or "").strip() else 1,
+            r.group_title.lower(),
+            r.title.lower(),
+        )
+    )
+    return rows
 
 
 async def list_channel_groups(
