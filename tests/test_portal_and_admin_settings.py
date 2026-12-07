@@ -28,7 +28,7 @@ async def test_dynamic_pix_settings_override_env_and_mask(db_session):
     await set_dynamic_setting(db_session, KEY_PIX_KEY, "pix@braziliptv.com.br")
 
     cfg = await get_effective_pix_config(db_session)
-    assert cfg.pushinpay_token == "pp_live_token_123456"
+    assert cfg.pushinpay_token == "pp_live_token_123456"  # noqa: S105
     assert cfg.pix_key == "pix@braziliptv.com.br"
 
 
@@ -300,3 +300,66 @@ async def test_adversarial_json_array_and_dispatcharr_missing_id(tmp_path):
         assert r_bad.status == 400
         r_wh_bad = await client.post("/webhook/pushinpay", json=["x"])
         assert r_wh_bad.status == 200
+
+
+async def test_reseller_renew_endpoint_auth_and_success(tmp_path, monkeypatch):
+    from contextlib import asynccontextmanager
+
+    from bot.services.iptv_service import add_stock_accounts_bulk
+
+    db_path = tmp_path / "reseller_renew.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_path.as_posix()}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+
+    session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def _test_get_session():
+        async with session_factory() as sess:
+            yield sess
+
+    monkeypatch.setattr("bot.web_portal.get_session", _test_get_session)
+
+    async with session_factory() as sess:
+        await ensure_seed_data(sess)
+        await add_stock_accounts_bulk(sess, "http://dns.br:8080|web_cli1|pass1")
+        reseller = await get_or_create_user(
+            sess, telegram_id=8801, username="rev_http", full_name="Rev HTTP"
+        )
+        reseller.is_reseller = True
+        reseller.reseller_credits = 2
+        await sess.commit()
+        await set_user_web_credentials(sess, reseller, "rev_http_8801", "SenhaForte99")
+
+    app = create_web_app()
+    async with TestClient(TestServer(app)) as client:
+        # Sem autenticação -> 401
+        r_unauth = await client.post("/api/reseller/accounts/1/renew")
+        assert r_unauth.status == 401
+
+        r_login = await client.post(
+            "/api/login",
+            json={"portal": "reseller", "login": "rev_http_8801", "password": "SenhaForte99"},
+        )
+        assert r_login.status == 200
+
+        r_gen = await client.post("/api/reseller/generate", json={"client_label": "Pedro"})
+        assert r_gen.status == 200
+        gen_data = await r_gen.json()
+        assert gen_data["credits"] == 1
+        acc_id = gen_data["account"]["id"]
+        exp_before = gen_data["account"]["expires_at"]
+
+        r_ren = await client.post(f"/api/reseller/accounts/{acc_id}/renew")
+        assert r_ren.status == 200
+        ren_data = await r_ren.json()
+        assert ren_data["ok"] is True
+        assert ren_data["credits"] == 0
+        assert ren_data["account"]["expires_at"] > exp_before
+
+        # ID inválido -> 400
+        r_bad_id = await client.post("/api/reseller/accounts/abc/renew")
+        assert r_bad_id.status == 400
+
+    await engine.dispose()

@@ -16,7 +16,7 @@ from bot.services.auth_service import (
     sign_session_token,
     verify_session_token,
 )
-from bot.services.iptv_service import generate_reseller_access
+from bot.services.iptv_service import generate_reseller_access, renew_reseller_access
 from bot.services.order_service import confirm_order_payment, format_account_card
 from bot.services.pix_service import check_pushinpay_payment
 from bot.services.settings_service import get_effective_pix_config
@@ -387,6 +387,45 @@ async def reseller_generate_handler(request: web.Request) -> web.Response:
     )
 
 
+async def reseller_renew_handler(request: web.Request) -> web.Response:
+    """Renova um acesso de cliente do revendedor por +30 dias consumindo 1 crédito."""
+    ctx = await _get_authenticated_context(request)
+    if not ctx:
+        return web.json_response({"ok": False, "error": "Não autenticado."}, status=401)
+    user, role = ctx
+    if role != "reseller":
+        return web.json_response(
+            {"ok": False, "error": "Área exclusiva para revendedores."}, status=403
+        )
+
+    raw_id = request.match_info.get("account_id", "")
+    try:
+        account_id = int(raw_id)
+    except ValueError:
+        return web.json_response({"ok": False, "error": "ID de conta inválido."}, status=400)
+    if account_id <= 0:
+        return web.json_response({"ok": False, "error": "ID de conta inválido."}, status=400)
+
+    async with get_session() as session:
+        db_user = (await session.execute(select(User).where(User.id == user.id))).scalar_one()
+        ok, msg, account = await renew_reseller_access(
+            session, reseller=db_user, account_id=account_id, duration_days=30
+        )
+        credits_left = db_user.reseller_credits
+
+    if not ok or account is None:
+        return web.json_response({"ok": False, "error": msg, "credits": credits_left}, status=400)
+
+    return web.json_response(
+        {
+            "ok": True,
+            "message": msg,
+            "credits": credits_left,
+            "account": _serialize_account(account),
+        }
+    )
+
+
 async def pushinpay_webhook_handler(request: web.Request) -> web.Response:
     """Recebe notificação da PushinPay, valida status direto na API e libera o pedido."""
     try:
@@ -512,4 +551,5 @@ def register_portal_routes(app: web.Application) -> None:
     app.router.add_get("/api/me", me_handler)
     app.router.add_get("/api/accounts/{account_id}/status", account_status_handler)
     app.router.add_post("/api/reseller/generate", reseller_generate_handler)
+    app.router.add_post("/api/reseller/accounts/{account_id}/renew", reseller_renew_handler)
     app.router.add_post("/webhook/pushinpay", pushinpay_webhook_handler)

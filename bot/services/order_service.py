@@ -1,3 +1,6 @@
+import re
+import secrets
+import string
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -7,6 +10,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.config import settings
 from bot.models import IPTVAccount, Order, Plan, ResellerPackage, User
+from bot.services.auth_service import hash_password, normalize_login
 from bot.services.iptv_service import allocate_stock_account
 from bot.services.pix_service import PixChargeResult, create_pix_charge
 from bot.services.settings_service import get_effective_pix_config
@@ -117,6 +121,32 @@ async def create_reseller_pack_order(
     return order, pix
 
 
+_ALNUM_CHARS = string.ascii_letters + string.digits
+
+
+async def _generate_reseller_login_and_password(
+    session: AsyncSession, buyer: User
+) -> tuple[str, str]:
+    """Gera login único compatível com o WebPainel e senha provisória segura."""
+    raw_base = normalize_login(buyer.username or "")
+    sanitized = re.sub(r"[^a-z0-9._-]", "", raw_base)[:40]
+    if len(sanitized) < 3:
+        sanitized = f"revenda_{buyer.telegram_id}"
+
+    candidate = sanitized
+    for attempt in range(8):
+        existing_id = (
+            await session.execute(select(User.id).where(User.web_login == candidate))
+        ).scalar_one_or_none()
+        if existing_id is None or existing_id == buyer.id:
+            break
+        suffix = f"_{buyer.telegram_id}" if attempt == 0 else f"_{secrets.randbelow(9000) + 1000}"
+        candidate = f"{sanitized[: 64 - len(suffix)]}{suffix}"
+
+    password = "".join(secrets.choice(_ALNUM_CHARS) for _ in range(10))
+    return candidate, password
+
+
 async def confirm_order_payment(
     session: AsyncSession, order_id: int
 ) -> tuple[bool, Order | None, IPTVAccount | None, str]:
@@ -160,25 +190,46 @@ async def confirm_order_payment(
             return False, order, None, "Pacote de revenda não encontrado no catálogo."
 
         total_credits = pack.credits + pack.bonus_credits
-        await session.execute(
-            update(User)
-            .where(User.id == buyer.id)
-            .values(
-                is_reseller=True,
-                reseller_credits=User.reseller_credits + total_credits,
+        user_values: dict[str, object] = {
+            "is_reseller": True,
+            "reseller_credits": User.reseller_credits + total_credits,
+        }
+        generated_login: str | None = None
+        generated_password: str | None = None
+        if not buyer.web_login or not buyer.web_password_hash:
+            generated_login, generated_password = await _generate_reseller_login_and_password(
+                session, buyer
             )
-        )
+            user_values["web_login"] = generated_login
+            user_values["web_password_hash"] = hash_password(generated_password)
+
+        await session.execute(update(User).where(User.id == buyer.id).values(**user_values))
         order.delivery_pending = False
         order.delivered_summary = f"+{total_credits} créditos de revenda"
         await session.commit()
         await session.refresh(order)
+
+        portal_base = settings.effective_website_url().rstrip("/")
+        revenda_url = f"{portal_base}/revenda"
+        if generated_login and generated_password:
+            cred_block = (
+                f"\n\n🌐 Portal do Revendedor: {revenda_url}"
+                f"\n👤 Login: {generated_login}"
+                f"\n🔑 Senha provisória: {generated_password}"
+                "\n\nVocê pode alterar essas credenciais no bot com /site."
+            )
+        else:
+            cred_block = (
+                f"\n\n🌐 Portal do Revendedor: {revenda_url}\n👤 Seu Login atual: {buyer.web_login}"
+            )
+
         return (
             True,
             order,
             None,
             (
                 f"Pagamento confirmado! +{total_credits} créditos adicionados "
-                "ao seu Painel de Revenda."
+                f"ao seu Painel de Revenda.{cred_block}"
             ),
         )
 
