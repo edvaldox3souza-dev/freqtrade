@@ -142,7 +142,7 @@ def _is_authenticated_admin(request: web.Request) -> bool:
     return uid == 0 and role == "admin"
 
 
-async def _get_app_user(request: web.Request) -> User | None:
+async def _get_app_context(request: web.Request) -> tuple[User | None, bool] | None:
     auth_header = request.headers.get("Authorization", "").strip()
     if not auth_header.lower().startswith("bearer "):
         return None
@@ -151,13 +151,15 @@ async def _get_app_user(request: web.Request) -> User | None:
     if not parsed:
         return None
     uid, role = parsed
+    if uid == 0 and role == "admin":
+        return None, True
     if role != "user":
         return None
     async with get_session() as session:
         user = (await session.execute(select(User).where(User.id == uid))).scalar_one_or_none()
     if user is None or user.is_blocked:
         return None
-    return user
+    return user, False
 
 
 def _iso_utc(dt: datetime | None) -> str | None:
@@ -1050,6 +1052,34 @@ async def app_login_handler(request: web.Request) -> web.Response:
             session, portal_type="user", raw_login=login, raw_password=password
         )
         if not ok or user is None:
+            adm_ok, adm_msg, _ = await authenticate_admin_web_async(session, login, password)
+            if adm_ok:
+                _LOGIN_ATTEMPTS.pop(rate_key, None)
+                summary = await get_catalog_summary(session)
+                adm_token = sign_session_token(0, "admin", ttl_seconds=86400 * 14)
+                return web.json_response(
+                    {
+                        "ok": True,
+                        "access_token": adm_token,
+                        "message": adm_msg,
+                        "has_active_subscription": True,
+                        "user": {
+                            "id": 0,
+                            "full_name": "Administrador",
+                            "web_login": login,
+                            "username": "admin",
+                        },
+                        "account": {
+                            "id": 0,
+                            "host": "Painel Admin",
+                            "username": login,
+                            "max_connections": 99,
+                            "is_trial": False,
+                            "expires_at": None,
+                        },
+                        "catalog_version": summary["catalog_version"],
+                    }
+                )
             recent = _prune_attempts(rate_key, now_ts)
             recent.append(now_ts)
             _LOGIN_ATTEMPTS[rate_key] = recent
@@ -1081,12 +1111,37 @@ async def app_login_handler(request: web.Request) -> web.Response:
 
 async def app_me_handler(request: web.Request) -> web.Response:
     """Retorna perfil, assinatura ativa e versão atual do catálogo para o App Android."""
-    user = await _get_app_user(request)
-    if user is None:
+    ctx = await _get_app_context(request)
+    if ctx is None:
         return web.json_response({"ok": False, "error": "Token inválido ou expirado."}, status=401)
+    user, is_admin = ctx
     async with get_session() as session:
-        active_acc = await _fetch_active_user_account(session, user.id)
         summary = await get_catalog_summary(session)
+        if is_admin:
+            return web.json_response(
+                {
+                    "ok": True,
+                    "has_active_subscription": True,
+                    "user": {
+                        "id": 0,
+                        "full_name": "Administrador",
+                        "web_login": "admin",
+                        "username": "admin",
+                    },
+                    "account": {
+                        "id": 0,
+                        "host": "Painel Admin",
+                        "username": "admin",
+                        "max_connections": 99,
+                        "is_trial": False,
+                        "expires_at": None,
+                    },
+                    "catalog_version": summary["catalog_version"],
+                }
+            )
+        if user is None:
+            return web.json_response({"ok": False, "error": "Token inválido."}, status=401)
+        active_acc = await _fetch_active_user_account(session, user.id)
     return web.json_response(
         {
             "ok": True,
@@ -1105,25 +1160,29 @@ async def app_me_handler(request: web.Request) -> web.Response:
 
 async def app_catalog_handler(request: web.Request) -> web.Response:
     """Retorna lista de canais/filmes/séries para clientes autenticados no App Android."""
-    user = await _get_app_user(request)
-    if user is None:
+    ctx = await _get_app_context(request)
+    if ctx is None:
         return web.json_response({"ok": False, "error": "Token inválido ou expirado."}, status=401)
+    user, is_admin = ctx
 
     category = request.query.get("category")
     search = request.query.get("q")
     async with get_session() as session:
-        active_acc = await _fetch_active_user_account(session, user.id)
-        if active_acc is None:
-            return web.json_response(
-                {
-                    "ok": False,
-                    "error": (
-                        "Sua assinatura está expirada ou pendente. "
-                        "Adquira ou renove pelo bot."
-                    ),
-                },
-                status=403,
-            )
+        if not is_admin:
+            if user is None:
+                return web.json_response({"ok": False, "error": "Token inválido."}, status=401)
+            active_acc = await _fetch_active_user_account(session, user.id)
+            if active_acc is None:
+                return web.json_response(
+                    {
+                        "ok": False,
+                        "error": (
+                            "Sua assinatura está expirada ou pendente. "
+                            "Adquira ou renove pelo bot."
+                        ),
+                    },
+                    status=403,
+                )
         items = await list_channels(session, only_active=True, category=category, search=search)
         summary = await get_catalog_summary(session)
 

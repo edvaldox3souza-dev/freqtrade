@@ -216,6 +216,20 @@ async def test_admin_default_password_change_ssrf_and_non_ascii(monkeypatch, tmp
         d_new = await r_new.json()
         assert d_new["using_default_password"] is False
 
+        # Admin também consegue logar direto no APK (/api/app/login -> /api/app/catalog)
+        r_adm_app = await client.post(
+            "/api/app/login",
+            json={"login": "admin", "password": "NovaSenhaForte!2026"},
+        )
+        assert r_adm_app.status == 200
+        d_adm_app = await r_adm_app.json()
+        assert d_adm_app["has_active_subscription"] is True
+        r_adm_cat = await client.get(
+            "/api/app/catalog",
+            headers={"Authorization": f"Bearer {d_adm_app['access_token']}"},
+        )
+        assert r_adm_cat.status == 200
+
         # Sem APK publicado, /download/apk retorna 404 e /api/public/info apk_available=False
         r_dl_404 = await client.get("/download/apk")
         assert r_dl_404.status == 404
