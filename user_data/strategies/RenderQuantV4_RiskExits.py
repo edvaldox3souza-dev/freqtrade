@@ -94,31 +94,31 @@ class RenderQuantV4_RiskExits(IStrategy):
     rsi_exit: int = 70                  # Saída por sobrecompra extrema
     min_vol_usd_24h: float = 150_000.0  # Mínimo $150k USD negociados em 24h (compatível com LINK/USDT Kraken)
     min_wick_ratio: float = 0.15        # Pavio inferior mínimo (rejeição de preço)
-   
-# -- Ciclo automático de dry-run (Fase 2) ---------------------------
-   # Os parâmetros ajustáveis vivem em
-   # user_data/strategy_params_riskexits.json e são lidos UMA VEZ no
-   # arranque. Se o ficheiro for inválido ou estiver em falta, usam-se
-   # os parâmetros originais aprovados (fail-closed) e regista-se o erro.
-   # Nunca se mudam parâmetros "a quente" com o bot a correr.
-   def __init__(self, config: dict) -> None:
-          super().__init__(config)
-      self._tuned_cooldown_candles = 3
-self._tuned_sg_trade_limit = 3
-self._tuned_sg_stop_duration_candles = 6
-self._apply_tuned_params()
+
+    # -- Ciclo automático de dry-run (Fase 2) ---------------------------
+    # Os parâmetros ajustáveis vivem em
+    # user_data/strategy_params_riskexits.json e são lidos UMA VEZ no
+    # arranque. Se o ficheiro for inválido ou estiver em falta, usam-se
+    # os parâmetros originais aprovados (fail-closed) e regista-se o erro.
+    # Nunca se mudam parâmetros "a quente" com o bot a correr.
+    def __init__(self, config: dict) -> None:
+        super().__init__(config)
+        self._tuned_cooldown_candles = 3
+        self._tuned_sg_trade_limit = 3
+        self._tuned_sg_stop_duration_candles = 6
+        self._apply_tuned_params()
 
     def _apply_tuned_params(self) -> None:
-           try:
-                  from user_data.auto_tune.params import default_params_path, load_params
-              tuned = load_params(default_params_path())
+        try:
+            from user_data.auto_tune.params import default_params_path, load_params
+            tuned = load_params(default_params_path())
         except Exception as exc:  # noqa: BLE001 - arranque tem de ser fail-closed
-    logger.warning("auto-tune: nao foi possivel ler os parametros (%s); "
-                                  "a usar os originais aprovados", exc)
+            logger.warning("auto-tune: nao foi possivel ler os parametros (%s); "
+                           "a usar os originais aprovados", exc)
             return
         self.stoploss = tuned["stoploss"]
         self.minimal_roi = {k: float(v) for k, v in tuned["minimal_roi"].items()}
-            self.bb_pos_exit = tuned["bb_pos_exit"]
+        self.bb_pos_exit = tuned["bb_pos_exit"]
         self.rsi_exit = tuned["rsi_exit"]
         self._tuned_cooldown_candles = tuned["cooldown_candles"]
         self._tuned_sg_trade_limit = tuned["stoploss_guard_trade_limit"]
