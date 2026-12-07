@@ -1,3 +1,4 @@
+import asyncio
 import logging
 from datetime import UTC, datetime, timedelta
 from urllib.parse import parse_qs, urlparse
@@ -316,6 +317,9 @@ async def generate_reseller_access(
     return True, "Acesso IPTV gerado com sucesso! (1 crédito utilizado)", account
 
 
+_RENEW_LOCK = asyncio.Lock()
+
+
 async def renew_reseller_access(
     session: AsyncSession,
     reseller: User,
@@ -326,39 +330,40 @@ async def renew_reseller_access(
     if not reseller.is_reseller and reseller.reseller_credits <= 0:
         return False, "Acesso restrito a revendedores.", None
 
-    account = (
-        await session.execute(
-            select(IPTVAccount)
-            .where(
-                IPTVAccount.id == account_id,
-                IPTVAccount.assigned_user_id == reseller.id,
-                IPTVAccount.client_label.is_not(None),
-                IPTVAccount.assigned_order_id.is_(None),
+    async with _RENEW_LOCK:
+        account = (
+            await session.execute(
+                select(IPTVAccount)
+                .where(
+                    IPTVAccount.id == account_id,
+                    IPTVAccount.assigned_user_id == reseller.id,
+                    IPTVAccount.client_label.is_not(None),
+                    IPTVAccount.assigned_order_id.is_(None),
+                )
+                .with_for_update()
             )
-            .with_for_update()
+        ).scalar_one_or_none()
+        if account is None:
+            return False, "Cliente de revenda não encontrado.", None
+
+        credit_res = await session.execute(
+            update(User)
+            .where(User.id == reseller.id, User.reseller_credits >= 1)
+            .values(reseller_credits=User.reseller_credits - 1)
         )
-    ).scalar_one_or_none()
-    if account is None:
-        return False, "Cliente de revenda não encontrado.", None
+        if credit_res.rowcount == 0:
+            return False, "Créditos insuficientes. Adquira mais créditos no bot.", None
 
-    credit_res = await session.execute(
-        update(User)
-        .where(User.id == reseller.id, User.reseller_credits >= 1)
-        .values(reseller_credits=User.reseller_credits - 1)
-    )
-    if credit_res.rowcount == 0:
-        return False, "Créditos insuficientes. Adquira mais créditos no bot.", None
+        now = datetime.now(UTC)
+        base_exp = account.expires_at
+        if base_exp is not None and base_exp.tzinfo is None:
+            base_exp = base_exp.replace(tzinfo=UTC)
+        start_from = base_exp if (base_exp is not None and base_exp > now) else now
+        account.expires_at = start_from + timedelta(days=duration_days)
 
-    now = datetime.now(UTC)
-    base_exp = account.expires_at
-    if base_exp is not None and base_exp.tzinfo is None:
-        base_exp = base_exp.replace(tzinfo=UTC)
-    start_from = base_exp if (base_exp is not None and base_exp > now) else now
-    account.expires_at = start_from + timedelta(days=duration_days)
-
-    await session.commit()
-    await session.refresh(account)
-    await session.refresh(reseller)
+        await session.commit()
+        await session.refresh(account)
+        await session.refresh(reseller)
     return True, f"Acesso renovado por +{duration_days} dias! (1 crédito utilizado)", account
 
 

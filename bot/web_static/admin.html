@@ -1,0 +1,325 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Brazil IPTV — Painel Admin</title>
+  <style>
+    :root {
+      --bg: #0b0e14;
+      --card: #141923;
+      --border: #232b3b;
+      --text: #f3f6fc;
+      --muted: #93a1b8;
+      --primary: #e50914;
+      --accent: #00d4aa;
+      --danger: #ef4444;
+    }
+    * { box-sizing: border-box; font-family: Inter, system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); min-height: 100vh; }
+    .container { max-width: 1080px; margin: 0 auto; padding: 24px 16px; }
+    .card {
+      background: var(--card); border: 1px solid var(--border);
+      border-radius: 16px; padding: 20px; margin-bottom: 20px;
+    }
+    .header { display: flex; align-items: center; justify-content: space-between; gap: 12px; flex-wrap: wrap; }
+    .brand { font-size: 1.35rem; font-weight: 800; letter-spacing: -.02em; }
+    .brand span { color: var(--primary); }
+    .badge {
+      background: rgba(0,212,170,.14); color: var(--accent);
+      padding: 4px 10px; border-radius: 999px; font-size: .78rem; font-weight: 700;
+    }
+    .grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(160px, 1fr)); gap: 12px; margin-top: 16px; }
+    .stat { background: #0f141d; border: 1px solid var(--border); border-radius: 12px; padding: 14px; }
+    .stat-label { font-size: .78rem; color: var(--muted); }
+    .stat-val { font-size: 1.5rem; font-weight: 800; margin-top: 4px; }
+    label { display: block; font-size: .85rem; color: var(--muted); margin: 12px 0 6px; }
+    input, select, textarea {
+      width: 100%; background: #0f141d; color: var(--text);
+      border: 1px solid var(--border); border-radius: 10px; padding: 11px 12px; font-size: .95rem;
+    }
+    textarea { min-height: 120px; font-family: ui-monospace, monospace; font-size: .85rem; }
+    button {
+      background: var(--primary); color: #fff; border: 0; border-radius: 10px;
+      padding: 11px 16px; font-weight: 700; cursor: pointer; font-size: .92rem;
+    }
+    button.secondary { background: #1f2736; }
+    button.accent { background: var(--accent); color: #061310; }
+    button.danger { background: rgba(239,68,68,.18); color: #fca5a5; }
+    .row { display: flex; gap: 10px; flex-wrap: wrap; align-items: center; }
+    .hidden { display: none !important; }
+    table { width: 100%; border-collapse: collapse; margin-top: 12px; font-size: .88rem; }
+    th, td { text-align: left; padding: 10px 8px; border-bottom: 1px solid var(--border); }
+    th { color: var(--muted); font-weight: 600; }
+    .msg { padding: 10px 14px; border-radius: 10px; margin-top: 12px; font-size: .9rem; }
+    .msg.ok { background: rgba(0,212,170,.14); color: var(--accent); }
+    .msg.err { background: rgba(239,68,68,.16); color: #fca5a5; }
+  </style>
+</head>
+<body>
+  <div class="container">
+    <div class="header card">
+      <div>
+        <div class="brand">Brazil <span>IPTV</span> Admin</div>
+        <div style="color:var(--muted);font-size:.85rem;margin-top:4px;">Gestão exclusiva de Canais, Filmes &amp; Séries sincronizada com o APK</div>
+      </div>
+      <div class="row">
+        <a id="btnAdminApk" href="/download/apk" target="_blank" style="text-decoration:none;"><button type="button" class="accent">📲 Baixar APK</button></a>
+        <span class="badge">Somente Admin</span>
+        <button id="btnLogout" class="secondary hidden" onclick="logoutAdmin()">Sair</button>
+      </div>
+    </div>
+
+    <div id="loginView" class="card" style="max-width:440px;margin:40px auto;">
+      <h2 style="margin:0 0 8px;">Login do Administrador</h2>
+      <p style="margin:0 0 12px;color:var(--muted);font-size:.88rem;">Acesso padrão inicial: usuário <code>admin</code> e senha <code>admin</code> (altere após entrar).</p>
+      <label>Usuário Admin</label>
+      <input id="admLogin" value="admin" autocomplete="username" />
+      <label>Senha Admin</label>
+      <input id="admPass" type="password" placeholder="admin" autocomplete="current-password" />
+      <div style="margin-top:16px;">
+        <button style="width:100%;" onclick="loginAdmin()">Entrar no Painel Admin</button>
+      </div>
+      <div id="loginMsg"></div>
+    </div>
+
+    <div id="dashView" class="hidden">
+      <div class="card">
+        <div class="header">
+          <h3 style="margin:0;">Resumo do Catálogo</h3>
+          <span id="catVersion" class="badge">v-</span>
+        </div>
+        <div class="grid">
+          <div class="stat"><div class="stat-label">Total Ativos</div><div id="stTotal" class="stat-val">0</div></div>
+          <div class="stat"><div class="stat-label">Canais</div><div id="stCanais" class="stat-val">0</div></div>
+          <div class="stat"><div class="stat-label">Filmes</div><div id="stFilmes" class="stat-val">0</div></div>
+          <div class="stat"><div class="stat-label">Séries</div><div id="stSeries" class="stat-val">0</div></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Importar Lista M3U (URL ou Texto)</h3>
+        <label>URL da Playlist M3U (.m3u / .m3u8)</label>
+        <input id="m3uUrl" placeholder="https://exemplo.com/lista.m3u" />
+        <label>Ou cole o conteúdo #EXTM3U / linhas (Nome | Categoria | URL | Logo)</label>
+        <textarea id="m3uText" placeholder="#EXTM3U&#10;#EXTINF:-1 group-title=&quot;Filmes&quot; tvg-logo=&quot;https://...&quot;,Filme Exemplo&#10;https://stream.exemplo.com/filme.mp4"></textarea>
+        <div class="row" style="margin-top:12px;">
+          <label style="display:flex;align-items:center;gap:8px;margin:0;cursor:pointer;">
+            <input id="m3uReplace" type="checkbox" style="width:auto;" /> Substituir lista atual inteira
+          </label>
+          <button class="accent" onclick="importM3u()">Importar &amp; Sincronizar APK</button>
+        </div>
+        <div id="importMsg"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Adicionar Canal / Filme Individual</h3>
+        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));">
+          <div><label>Título</label><input id="chTitle" placeholder="Ex.: Filme Ação HD" /></div>
+          <div>
+            <label>Categoria</label>
+            <select id="chCat">
+              <option value="Canais">Canais</option>
+              <option value="Filmes">Filmes</option>
+              <option value="Séries">Séries</option>
+            </select>
+          </div>
+          <div><label>Grupo</label><input id="chGroup" value="Geral" /></div>
+        </div>
+        <label>URL do Stream (HLS .m3u8 / MP4 / TS)</label>
+        <input id="chUrl" placeholder="https://..." />
+        <label>URL da Capa / Logo (opcional)</label>
+        <input id="chLogo" placeholder="https://..." />
+        <div style="margin-top:14px;">
+          <button onclick="addChannel()">Adicionar Item</button>
+        </div>
+        <div id="addMsg"></div>
+      </div>
+
+      <div class="card">
+        <h3 style="margin-top:0;">Link Oficial de Download do APK (.apk)</h3>
+        <p style="margin:0 0 8px;color:var(--muted);font-size:.86rem;">Cole aqui a URL do <code>brazil-iptv.apk</code> compilado (ex.: GitHub Releases). Esse link alimenta o botão de download no Bot e nos Painéis Web.</p>
+        <div class="row">
+          <input id="apkUrlInput" placeholder="https://github.com/.../app-debug.apk" style="flex:1;min-width:220px;" />
+          <button class="accent" onclick="saveApkUrl()">Salvar Link do APK</button>
+        </div>
+        <div id="apkMsg"></div>
+      </div>
+
+      <div class="card">
+        <div class="header">
+          <h3 style="margin:0;">Segurança do Painel Admin</h3>
+          <span id="defaultPwBadge" class="badge hidden" style="background:rgba(239,68,68,.18);color:#fca5a5;">Usando senha padrão (troque agora)</span>
+        </div>
+        <div class="grid" style="grid-template-columns: repeat(auto-fit, minmax(200px, 1fr));">
+          <div><label>Senha Atual</label><input id="curPw" type="password" placeholder="admin" /></div>
+          <div><label>Novo Login (opcional)</label><input id="newLogin" placeholder="admin" /></div>
+          <div><label>Nova Senha (mín. 6 caracteres)</label><input id="newPw" type="password" /></div>
+        </div>
+        <div style="margin-top:14px;">
+          <button class="secondary" onclick="changeAdminPassword()">Atualizar Senha do Admin</button>
+        </div>
+        <div id="pwMsg"></div>
+      </div>
+
+      <div class="card">
+        <div class="header">
+          <h3 style="margin:0;">Itens Cadastrados</h3>
+          <div class="row">
+            <input id="searchBox" placeholder="Buscar título..." style="width:200px;" oninput="loadChannels()" />
+            <button class="secondary" onclick="loadChannels()">Atualizar</button>
+          </div>
+        </div>
+        <div style="overflow-x:auto;">
+          <table>
+            <thead><tr><th>ID</th><th>Título</th><th>Categoria</th><th>Grupo</th><th>Status</th><th>Ações</th></tr></thead>
+            <tbody id="chRows"></tbody>
+          </table>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <script>
+    const $ = (id) => document.getElementById(id);
+    function showMsg(id, ok, text) {
+      const el = $(id);
+      el.className = 'msg ' + (ok ? 'ok' : 'err');
+      el.textContent = text;
+    }
+    async function checkSession() {
+      const r = await fetch('/api/admin/session');
+      const d = await r.json();
+      if (d.authenticated) {
+        $('loginView').classList.add('hidden');
+        $('dashView').classList.remove('hidden');
+        $('btnLogout').classList.remove('hidden');
+        loadChannels();
+      } else {
+        $('loginView').classList.remove('hidden');
+        $('dashView').classList.add('hidden');
+        $('btnLogout').classList.add('hidden');
+      }
+    }
+    async function loginAdmin() {
+      const r = await fetch('/api/admin/login', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ login: $('admLogin').value, password: $('admPass').value })
+      });
+      const d = await r.json();
+      if (!d.ok) return showMsg('loginMsg', false, d.error || 'Erro ao autenticar.');
+      if (d.using_default_password) $('defaultPwBadge').classList.remove('hidden');
+      else $('defaultPwBadge').classList.add('hidden');
+      checkSession();
+    }
+    async function changeAdminPassword() {
+      const r = await fetch('/api/admin/change-password', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          current_password: $('curPw').value,
+          new_login: $('newLogin').value.trim(),
+          new_password: $('newPw').value
+        })
+      });
+      const d = await r.json();
+      showMsg('pwMsg', d.ok, d.ok ? d.message : (d.error || 'Erro ao alterar senha.'));
+      if (d.ok) {
+        $('curPw').value = ''; $('newPw').value = '';
+        $('defaultPwBadge').classList.add('hidden');
+      }
+    }
+    async function logoutAdmin() {
+      await fetch('/api/admin/logout', { method: 'POST' });
+      checkSession();
+    }
+    async function loadChannels() {
+      const q = encodeURIComponent($('searchBox').value || '');
+      const r = await fetch('/api/admin/channels?q=' + q);
+      if (r.status === 401) return checkSession();
+      const d = await r.json();
+      if (!d.ok) return;
+      $('stTotal').textContent = d.summary.total_active;
+      $('stCanais').textContent = d.summary.by_category.Canais || 0;
+      $('stFilmes').textContent = d.summary.by_category.Filmes || 0;
+      $('stSeries').textContent = d.summary.by_category['Séries'] || 0;
+      $('catVersion').textContent = 'Versão: ' + d.summary.catalog_version;
+      if ($('apkUrlInput')) $('apkUrlInput').value = d.apk_url || '';
+      const tb = $('chRows');
+      tb.innerHTML = '';
+      for (const it of d.items) {
+        const tr = document.createElement('tr');
+        const tdId = document.createElement('td'); tdId.textContent = String(it.id);
+        const tdTitle = document.createElement('td'); tdTitle.textContent = it.title || '';
+        const tdCat = document.createElement('td'); tdCat.textContent = it.category || '';
+        const tdGrp = document.createElement('td'); tdGrp.textContent = it.group_title || '';
+        const tdSt = document.createElement('td'); tdSt.textContent = it.is_active ? 'Ativo' : 'Inativo';
+        const tdAct = document.createElement('td'); tdAct.className = 'row';
+        const bTog = document.createElement('button');
+        bTog.className = 'secondary';
+        bTog.textContent = it.is_active ? 'Pausar' : 'Ativar';
+        bTog.onclick = () => toggleCh(it.id);
+        const bDel = document.createElement('button');
+        bDel.className = 'danger';
+        bDel.textContent = 'Excluir';
+        bDel.onclick = () => delCh(it.id);
+        tdAct.append(bTog, bDel);
+        tr.append(tdId, tdTitle, tdCat, tdGrp, tdSt, tdAct);
+        tb.appendChild(tr);
+      }
+    }
+    async function importM3u() {
+      const r = await fetch('/api/admin/channels/import', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          m3u_url: $('m3uUrl').value.trim(),
+          m3u_text: $('m3uText').value.trim(),
+          replace: $('m3uReplace').checked
+        })
+      });
+      const d = await r.json();
+      showMsg('importMsg', d.ok, d.ok ? d.message : (d.error || 'Falha na importação.'));
+      if (d.ok) { $('m3uUrl').value = ''; $('m3uText').value = ''; loadChannels(); }
+    }
+    async function addChannel() {
+      const r = await fetch('/api/admin/channels', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({
+          title: $('chTitle').value,
+          category: $('chCat').value,
+          group_title: $('chGroup').value,
+          stream_url: $('chUrl').value,
+          logo_url: $('chLogo').value
+        })
+      });
+      const d = await r.json();
+      showMsg('addMsg', d.ok, d.ok ? d.message : (d.error || 'Erro ao adicionar.'));
+      if (d.ok) { $('chTitle').value = ''; $('chUrl').value = ''; $('chLogo').value = ''; loadChannels(); }
+    }
+    async function saveApkUrl() {
+      const r = await fetch('/api/admin/apk-url', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ apk_url: $('apkUrlInput').value.trim() })
+      });
+      if (r.status === 401) return checkSession();
+      const d = await r.json();
+      showMsg('apkMsg', d.ok, d.ok ? d.message : (d.error || 'Erro ao salvar link do APK.'));
+    }
+    async function toggleCh(id) {
+      const r = await fetch(`/api/admin/channels/${id}/toggle`, { method: 'POST' });
+      if (r.status === 401) return checkSession();
+      if (r.ok) loadChannels();
+    }
+    async function delCh(id) {
+      const r = await fetch(`/api/admin/channels/${id}`, { method: 'DELETE' });
+      if (r.status === 401) return checkSession();
+      if (r.ok) loadChannels();
+    }
+    checkSession();
+  </script>
+</body>
+</html>

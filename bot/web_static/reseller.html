@@ -39,6 +39,9 @@
       </div>
 
       <div class="flex items-center gap-2">
+        <a id="btnDownloadApk" href="/download/apk" target="_blank" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-emerald-600 hover:bg-emerald-500 text-white transition">
+          📲 Baixar APK
+        </a>
         <a id="btnOpenBot" href="https://t.me/BrazilIPTVBot" target="_blank" class="px-3.5 py-2 rounded-xl text-xs font-bold bg-sky-500 hover:bg-sky-600 text-white transition">
           ✈️ Abrir Bot Telegram
         </a>
@@ -204,6 +207,17 @@
         document.getElementById('btnOpenBot').href = botUrl;
         document.getElementById('btnBuyCreditsBot').href = botUrl;
         document.getElementById('botTag').textContent = '@' + botName;
+        const apkBtn = document.getElementById('btnDownloadApk');
+        if (apkBtn) {
+          if (data.apk_available) {
+            apkBtn.href = data.apk_download_path || '/download/apk';
+            apkBtn.title = 'Baixar aplicativo Android (.apk)';
+          } else {
+            apkBtn.removeAttribute('href');
+            apkBtn.classList.add('opacity-60', 'cursor-not-allowed');
+            apkBtn.title = 'APK ainda não publicado pelo administrador';
+          }
+        }
         const grid = document.getElementById('publicPacksGrid');
         grid.innerHTML = (data.reseller_packages || []).map((pk) => `
           <div class="p-3.5 rounded-xl bg-dark-950 border border-slate-800 flex flex-col justify-between gap-2">

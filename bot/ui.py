@@ -67,7 +67,11 @@ def main_menu_keyboard(telegram_id: int) -> InlineKeyboardMarkup:
             InlineKeyboardButton(
                 text="WebPainel",
                 callback_data=MenuCb(action="web_auth").pack(),
-            )
+            ),
+            InlineKeyboardButton(
+                text="📲 Baixar APK",
+                callback_data=MenuCb(action="download_apk").pack(),
+            ),
         ],
         [
             InlineKeyboardButton(
@@ -235,6 +239,14 @@ def reseller_menu_keyboard(credits: int) -> InlineKeyboardMarkup:
     rows.append(
         [
             InlineKeyboardButton(
+                text="📲 Baixar APK",
+                callback_data=MenuCb(action="download_apk").pack(),
+            )
+        ]
+    )
+    rows.append(
+        [
+            InlineKeyboardButton(
                 text="🏠 Menu Principal",
                 callback_data=MenuCb(action="home").pack(),
             )
@@ -390,6 +402,12 @@ def admin_home_keyboard() -> InlineKeyboardMarkup:
             ],
             [
                 InlineKeyboardButton(
+                    text="📺 Lista Canais / Filmes",
+                    callback_data=AdminActionCb(action="channels").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
                     text="💳 Config. PushinPay",
                     callback_data=AdminActionCb(action="pix_cfg").pack(),
                 )
@@ -404,6 +422,12 @@ def admin_home_keyboard() -> InlineKeyboardMarkup:
                 InlineKeyboardButton(
                     text="📢 Enviar Broadcast",
                     callback_data=AdminActionCb(action="broadcast").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="📲 Baixar APK",
+                    callback_data=MenuCb(action="download_apk").pack(),
                 )
             ],
             [
@@ -472,6 +496,37 @@ def admin_pix_keyboard() -> InlineKeyboardMarkup:
     )
 
 
+def admin_channels_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="📥 Importar M3U (Adicionar)",
+                    callback_data=AdminActionCb(action="channels_add_m3u").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🔄 Substituir Lista M3U",
+                    callback_data=AdminActionCb(action="channels_replace_m3u").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🗑️ Limpar Catálogo",
+                    callback_data=AdminActionCb(action="channels_clear").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="⬅️ Voltar ao Admin",
+                    callback_data=AdminActionCb(action="home").pack(),
+                )
+            ],
+        ]
+    )
+
+
 async def safe_edit_or_send(
     event: Message | CallbackQuery,
     text: str,
@@ -479,24 +534,28 @@ async def safe_edit_or_send(
     toast: str | None = None,
 ) -> None:
     """Edita mensagem ou envia nova caso seja mídia ou não modificável."""
+    safe_text = text if len(text) <= 4000 else f"{text[:3990]}\n..."
     if isinstance(event, CallbackQuery):
         msg = event.message
         if msg is None:
             await event.answer(toast or "")
             return
         if getattr(msg, "photo", None):
-            await msg.answer(text, reply_markup=reply_markup)
+            await msg.answer(safe_text, reply_markup=reply_markup)
             await event.answer(toast or "")
             return
         try:
-            await msg.edit_text(text, reply_markup=reply_markup)
+            await msg.edit_text(safe_text, reply_markup=reply_markup)
             await event.answer(toast or "")
         except TelegramBadRequest as exc:
             err = str(exc).lower()
             if "message is not modified" in err:
                 await event.answer(toast or "Atualizado!")
             else:
-                await msg.answer(text, reply_markup=reply_markup)
+                try:
+                    await msg.answer(safe_text, reply_markup=reply_markup)
+                except TelegramBadRequest:
+                    pass
                 await event.answer(toast or "")
     else:
-        await event.answer(text, reply_markup=reply_markup)
+        await event.answer(safe_text, reply_markup=reply_markup)

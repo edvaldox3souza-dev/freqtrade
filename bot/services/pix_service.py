@@ -201,11 +201,12 @@ async def check_pushinpay_payment_details(
             return "unknown", None
         status = str(data.get("status", "unknown")).lower()
         raw_val = data.get("value")
-        val_cents = (
-            int(str(raw_val).strip())
-            if raw_val is not None and str(raw_val).strip().isdecimal()
-            else None
-        )
+        val_cents: int | None = None
+        if raw_val is not None and not isinstance(raw_val, bool):
+            try:
+                val_cents = int(float(str(raw_val).strip()))
+            except (TypeError, ValueError):
+                val_cents = None
         return status, val_cents
     except Exception as exc:
         logger.warning(

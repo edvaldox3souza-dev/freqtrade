@@ -131,6 +131,12 @@ def build_bot_and_dispatcher() -> tuple[Bot, Dispatcher]:
     dp.message.outer_middleware(throttle)
     dp.callback_query.outer_middleware(throttle)
     dp.include_router(setup_routers())
+
+    @dp.errors()
+    async def _global_error_handler(event: object) -> bool:
+        logger.exception("Erro não tratado no Dispatcher Telegram: %s", event)
+        return True
+
     return bot, dp
 
 

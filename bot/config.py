@@ -28,6 +28,9 @@ class Settings(BaseSettings):
     WEBSITE_URL: str = ""
     TELEGRAM_WEBHOOK_SECRET: str = ""
     WEB_SESSION_SECRET: str = ""
+    ADMIN_WEB_LOGIN: str = "admin"
+    ADMIN_WEB_PASSWORD: str = ""
+    APK_DOWNLOAD_URL: str = ""
 
     DATABASE_URL: str = f"sqlite+aiosqlite:///{(BASE_DIR / 'brazil_iptv.db').as_posix()}"
     DB_SCHEMA: str = "brazil_iptv"

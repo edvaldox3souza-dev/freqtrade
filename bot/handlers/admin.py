@@ -9,13 +9,18 @@ from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
 from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.text_decorations import html_decoration
-from sqlalchemy import func, select, update
+from sqlalchemy import delete, func, select, update
 
 from bot.callbacks import AdminActionCb, AdminOrderCb
 from bot.config import settings
 from bot.database import get_session
-from bot.models import IPTVAccount, Order, Plan, User
+from bot.models import ChannelItem, IPTVAccount, Order, Plan, User
 from bot.services.auth_service import generate_reseller_web_credentials, hash_password
+from bot.services.channel_service import (
+    get_catalog_summary,
+    import_channels_from_text,
+    import_channels_from_url,
+)
 from bot.services.iptv_service import (
     _parse_iptv_line,
     add_stock_accounts_bulk,
@@ -31,6 +36,7 @@ from bot.services.settings_service import (
     set_dynamic_setting,
 )
 from bot.ui import (
+    admin_channels_keyboard,
     admin_home_keyboard,
     admin_pix_keyboard,
     admin_stock_type_keyboard,
@@ -50,6 +56,7 @@ class AdminStates(StatesGroup):
     waiting_pushinpay_token = State()
     waiting_pix_key = State()
     waiting_reseller_credits = State()
+    waiting_channels_m3u = State()
 
 
 def _is_admin(telegram_id: int | None) -> bool:
@@ -702,7 +709,8 @@ async def msg_admin_reseller_credits(message: Message, state: FSMContext) -> Non
         return
     raw = (message.text or "").strip()
     parts = raw.split()
-    qty_digits = parts[1].lstrip("-") if len(parts) == 2 else ""
+    raw_qty = parts[1] if len(parts) == 2 else ""
+    qty_digits = raw_qty[1:] if raw_qty.startswith("-") else raw_qty
     if (
         len(parts) != 2
         or not (parts[0].isascii() and parts[0].isdecimal())
@@ -809,4 +817,142 @@ async def msg_admin_reseller_credits(message: Message, state: FSMContext) -> Non
         f"• Saldo total de créditos: <code>{new_credits}</code>"
         f"{extra_admin}",
         admin_home_keyboard(),
+    )
+
+
+async def _render_admin_channels(event: Message | CallbackQuery) -> None:
+    async with get_session() as session:
+        summary = await get_catalog_summary(session)
+    by_cat = summary["by_category"]
+    admin_url = f"{settings.effective_website_url().rstrip('/')}/admin"
+    text = (
+        "📺 <b>Catálogo do App IPTV (Somente Admin)</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"• Total ativo: <code>{summary['total_active']}</code>\n"
+        f"• Canais: <code>{by_cat.get('Canais', 0)}</code> | "
+        f"Filmes: <code>{by_cat.get('Filmes', 0)}</code> | "
+        f"Séries: <code>{by_cat.get('Séries', 0)}</code>\n"
+        f"• Versão Sync APK: <code>{summary['catalog_version']}</code>\n\n"
+        f"🌐 <b>Painel Web Admin:</b> {html_decoration.quote(admin_url)}\n"
+        "<i>Qualquer lista importada aqui atualiza direto no APK.</i>"
+    )
+    await safe_edit_or_send(event, text, admin_channels_keyboard())
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "channels"))
+async def cb_admin_channels(cb: CallbackQuery, state: FSMContext) -> None:
+    if not _is_admin(cb.from_user.id):
+        await cb.answer("Acesso restrito ao administrador.", show_alert=True)
+        return
+    await state.clear()
+    await _render_admin_channels(cb)
+
+
+@router.callback_query(
+    AdminActionCb.filter(F.action.in_({"channels_add_m3u", "channels_replace_m3u"}))
+)
+async def cb_admin_channels_m3u_prompt(
+    cb: CallbackQuery, callback_data: AdminActionCb, state: FSMContext
+) -> None:
+    if not _is_admin(cb.from_user.id):
+        await cb.answer("Acesso restrito ao administrador.", show_alert=True)
+        return
+    replace_mode = callback_data.action == "channels_replace_m3u"
+    await state.set_state(AdminStates.waiting_channels_m3u)
+    await state.update_data(replace_channels=replace_mode)
+    mode_label = "SUBSTITUIR toda a lista atual" if replace_mode else "ADICIONAR à lista atual"
+    await safe_edit_or_send(
+        cb,
+        f"📺 <b>Importar Lista M3U ({mode_label})</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        "Envie uma das opções abaixo:\n"
+        "1️⃣ Link <code>http://...</code> ou <code>https://...</code> de uma playlist M3U\n"
+        "2️⃣ Arquivo <code>.m3u</code> / <code>.m3u8</code> / <code>.txt</code>\n"
+        "3️⃣ Texto colado com <code>#EXTM3U</code> ou <code>Nome | Categoria | URL | Logo</code>\n\n"
+        "Use /cancelar para desistir.",
+        admin_channels_keyboard(),
+    )
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "channels_clear"))
+async def cb_admin_channels_clear(cb: CallbackQuery, state: FSMContext) -> None:
+    if not _is_admin(cb.from_user.id):
+        await cb.answer("Acesso restrito ao administrador.", show_alert=True)
+        return
+    await state.clear()
+    async with get_session() as session:
+        await session.execute(delete(ChannelItem))
+        await session.commit()
+    await cb.answer("Catálogo limpo com sucesso!", show_alert=True)
+    await _render_admin_channels(cb)
+
+
+@router.message(AdminStates.waiting_channels_m3u, Command("cancel", "cancelar"))
+async def msg_admin_channels_cancel(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        await state.clear()
+        return
+    await state.clear()
+    await _render_admin_channels(message)
+
+
+@router.message(AdminStates.waiting_channels_m3u)
+async def msg_admin_channels_m3u_receive(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        await state.clear()
+        return
+
+    data = await state.get_data()
+    replace_mode = bool(data.get("replace_channels", False))
+
+    raw_text = (message.text or "").strip()
+    if raw_text.startswith("/"):
+        await state.clear()
+        await _render_admin_channels(message)
+        return
+
+    if message.document and message.bot:
+        if (message.document.file_size or 0) > 5 * 1024 * 1024:
+            await message.answer("⚠️ Arquivo M3U excede o limite de 5 MB.")
+            return
+        file_info = await message.bot.get_file(message.document.file_id)
+        if file_info.file_path:
+            buf = await message.bot.download_file(file_info.file_path)
+            if buf is not None:
+                raw_text = buf.read().decode("utf-8", errors="replace")
+
+    if not raw_text:
+        await message.answer("⚠️ Envie uma URL M3U, texto #EXTM3U ou arquivo .m3u.")
+        return
+
+    async with get_session() as session:
+        if raw_text.startswith(("http://", "https://")) and "\n" not in raw_text:
+            ok, msg_res, total, counts = await import_channels_from_url(
+                session, raw_text, replace_existing=replace_mode
+            )
+        else:
+            total, counts = await import_channels_from_text(
+                session, raw_text, replace_existing=replace_mode
+            )
+            ok = total > 0
+            msg_res = (
+                f"{total} itens importados com sucesso."
+                if ok
+                else "Nenhum canal/filme válido encontrado."
+            )
+
+    if not ok:
+        await message.answer(f"❌ {html_decoration.quote(msg_res)}")
+        return
+
+    await state.clear()
+    await safe_edit_or_send(
+        message,
+        f"✅ <b>Catálogo Atualizado para o APK!</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"• Total importado: <code>{total}</code>\n"
+        f"• Canais: <code>{counts.get('Canais', 0)}</code> | "
+        f"Filmes: <code>{counts.get('Filmes', 0)}</code> | "
+        f"Séries: <code>{counts.get('Séries', 0)}</code>",
+        admin_channels_keyboard(),
     )

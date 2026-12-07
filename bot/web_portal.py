@@ -12,24 +12,44 @@ from sqlalchemy import select
 
 from bot.config import settings
 from bot.database import get_session
-from bot.models import IPTVAccount, Order, Plan, ResellerPackage, User
+from bot.models import ChannelItem, IPTVAccount, Order, Plan, ResellerPackage, User
 from bot.services.auth_service import (
     PortalRole,
+    authenticate_admin_web_async,
     authenticate_portal_user,
+    change_admin_web_credentials,
     sign_session_token,
     verify_session_token,
+)
+from bot.services.channel_service import (
+    add_single_channel,
+    get_catalog_summary,
+    import_channels_from_text,
+    import_channels_from_url,
+    list_channels,
+    serialize_channel,
 )
 from bot.services.iptv_service import generate_reseller_access, renew_reseller_access
 from bot.services.order_service import confirm_order_payment, format_account_card
 from bot.services.pix_service import check_pushinpay_payment_details
-from bot.services.settings_service import get_effective_pix_config
+from bot.services.settings_service import (
+    KEY_APK_DOWNLOAD_URL,
+    LOCAL_APK_PATH,
+    get_effective_apk_url,
+    get_effective_pix_config,
+    has_local_apk_file,
+    is_valid_http_url,
+    set_dynamic_setting,
+)
 from bot.services.xtream_service import get_player_status
 from bot.ui import back_home_keyboard
 
 logger = logging.getLogger("brazil_iptv.web")
 STATIC_INDEX = Path(__file__).resolve().parent / "web_static" / "index.html"
 STATIC_RESELLER = Path(__file__).resolve().parent / "web_static" / "reseller.html"
+STATIC_ADMIN = Path(__file__).resolve().parent / "web_static" / "admin.html"
 SESSION_COOKIE = "brazil_iptv_session"
+ADMIN_SESSION_COOKIE = "brazil_iptv_admin_session"
 _PAID_STATUSES = {"paid", "approved", "completed", "settled"}
 _LOGIN_WINDOW_SEC = 300.0
 _LOGIN_MAX_ATTEMPTS = 10
@@ -42,14 +62,23 @@ def reset_login_rate_limiter() -> None:
 
 
 def _client_ip(request: web.Request) -> str:
-    xff = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
-    if xff:
-        return xff
-    return request.remote or "unknown"
+    remote = (request.remote or "").strip()
+    # Só confia em X-Forwarded-For quando a conexão direta vem de proxy local/privado
+    if remote in ("127.0.0.1", "::1") or remote.startswith(("10.", "172.", "192.168.")):
+        xff = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+        if xff:
+            return xff
+    return remote or "unknown"
 
 
 def _prune_attempts(key: str, now: float) -> list[float]:
     cutoff = now - _LOGIN_WINDOW_SEC
+    if len(_LOGIN_ATTEMPTS) > 5000:
+        stale = [k for k, v in _LOGIN_ATTEMPTS.items() if not v or max(v) < cutoff]
+        for k in stale:
+            _LOGIN_ATTEMPTS.pop(k, None)
+        if len(_LOGIN_ATTEMPTS) > 5000:
+            _LOGIN_ATTEMPTS.clear()
     recent = [ts for ts in _LOGIN_ATTEMPTS.get(key, []) if ts >= cutoff]
     if recent:
         _LOGIN_ATTEMPTS[key] = recent
@@ -63,8 +92,8 @@ async def web_security_middleware(
     request: web.Request,
     handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
 ) -> web.StreamResponse:
-    """Aplica proteção CSRF básica em POST /api/* e headers de segurança HTTP."""
-    if request.method == "POST" and request.path.startswith("/api/"):
+    """Aplica proteção CSRF em métodos mutáveis /api/* e headers de segurança HTTP."""
+    if request.method in ("POST", "PUT", "PATCH", "DELETE") and request.path.startswith("/api/"):
         sec_fetch_site = request.headers.get("Sec-Fetch-Site", "").strip().lower()
         if sec_fetch_site == "cross-site":
             return web.json_response(
@@ -82,6 +111,8 @@ async def web_security_middleware(
     resp.headers.setdefault("X-Content-Type-Options", "nosniff")
     resp.headers.setdefault("X-Frame-Options", "DENY")
     resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    if request.path.startswith("/api/"):
+        resp.headers.setdefault("Cache-Control", "no-store")
     return resp
 
 
@@ -95,9 +126,38 @@ async def _get_authenticated_context(request: web.Request) -> tuple[User, Portal
         user = (await session.execute(select(User).where(User.id == uid))).scalar_one_or_none()
     if user is None or user.is_blocked:
         return None
+    if role == "admin":
+        return None
     if role == "reseller" and not user.is_reseller and user.reseller_credits <= 0:
         return None
     return user, role
+
+
+def _is_authenticated_admin(request: web.Request) -> bool:
+    token = request.cookies.get(ADMIN_SESSION_COOKIE)
+    parsed = verify_session_token(token)
+    if not parsed:
+        return False
+    uid, role = parsed
+    return uid == 0 and role == "admin"
+
+
+async def _get_app_user(request: web.Request) -> User | None:
+    auth_header = request.headers.get("Authorization", "").strip()
+    if not auth_header.lower().startswith("bearer "):
+        return None
+    token = auth_header[7:].strip()
+    parsed = verify_session_token(token)
+    if not parsed:
+        return None
+    uid, role = parsed
+    if role != "user":
+        return None
+    async with get_session() as session:
+        user = (await session.execute(select(User).where(User.id == uid))).scalar_one_or_none()
+    if user is None or user.is_blocked:
+        return None
+    return user
 
 
 def _iso_utc(dt: datetime | None) -> str | None:
@@ -142,6 +202,7 @@ async def portal_reseller_handler(request: web.Request) -> web.Response:
 async def public_info_handler(request: web.Request) -> web.Response:
     """Retorna planos, pacotes e metadados públicos do portal."""
     async with get_session() as session:
+        apk_url = await get_effective_apk_url(session)
         plans = list(
             (
                 await session.execute(
@@ -158,11 +219,14 @@ async def public_info_handler(request: web.Request) -> web.Response:
                 )
             ).scalars()
         )
+    apk_available = has_local_apk_file() or bool(apk_url)
     return web.json_response(
         {
             "bot_username": settings.BOT_USERNAME,
             "bot_name": settings.BOT_NAME,
             "support_username": settings.SUPPORT_USERNAME,
+            "apk_available": apk_available,
+            "apk_download_path": "/download/apk",
             "plans": [
                 {
                     "id": p.id,
@@ -534,6 +598,8 @@ async def pushinpay_webhook_handler(request: web.Request) -> web.Response:
             return web.json_response({"ok": True, "ignored": "order_not_found"})
         if order.status == "PAID":
             return web.json_response({"ok": True, "outcome": "already_paid"})
+        if order.status == "CANCELLED":
+            return web.json_response({"ok": True, "ignored": "order_cancelled"})
 
         cfg = await get_effective_pix_config(session)
         try:
@@ -551,18 +617,18 @@ async def pushinpay_webhook_handler(request: web.Request) -> web.Response:
         if live_status not in _PAID_STATUSES:
             return web.json_response({"ok": True, "ignored": f"status_{live_status}"})
 
-        raw_value = body.get("value") if body.get("value") is not None else nested.get("value")
-        payload_cents = (
-            int(str(raw_value).strip())
-            if raw_value is not None and str(raw_value).strip().isdecimal()
-            else None
-        )
-        paid_cents = api_value_cents if api_value_cents is not None else payload_cents
-        if paid_cents is not None and paid_cents < order.amount_cents:
+        if api_value_cents is None:
+            raw_value = body.get("value") if body.get("value") is not None else nested.get("value")
+            if raw_value is not None and not isinstance(raw_value, bool):
+                try:
+                    api_value_cents = int(float(str(raw_value).strip()))
+                except (TypeError, ValueError):
+                    api_value_cents = None
+        if api_value_cents is not None and api_value_cents < order.amount_cents:
             logger.warning(
                 "Webhook PushinPay %s com valor divergente (pago=%s, esperado=%s).",
                 payment_id,
-                paid_cents,
+                api_value_cents,
                 order.amount_cents,
             )
             return web.json_response(
@@ -625,6 +691,8 @@ def register_portal_routes(app: web.Application) -> None:
         app.middlewares.append(web_security_middleware)
     app.router.add_get("/", portal_index_handler)
     app.router.add_get("/revenda", portal_reseller_handler)
+    app.router.add_get("/admin", portal_admin_handler)
+    app.router.add_get("/download/apk", download_apk_handler)
     app.router.add_get("/api/public/info", public_info_handler)
     app.router.add_post("/api/login", login_handler)
     app.router.add_post("/api/logout", logout_handler)
@@ -633,4 +701,438 @@ def register_portal_routes(app: web.Application) -> None:
     app.router.add_get("/api/accounts/{account_id}/status", account_status_handler)
     app.router.add_post("/api/reseller/generate", reseller_generate_handler)
     app.router.add_post("/api/reseller/accounts/{account_id}/renew", reseller_renew_handler)
+    app.router.add_post("/api/admin/login", admin_login_handler)
+    app.router.add_post("/api/admin/logout", admin_logout_handler)
+    app.router.add_get("/api/admin/session", admin_session_handler)
+    app.router.add_post("/api/admin/change-password", admin_change_password_handler)
+    app.router.add_post("/api/admin/apk-url", admin_apk_url_handler)
+    app.router.add_get("/api/admin/channels", admin_channels_list_handler)
+    app.router.add_post("/api/admin/channels", admin_channels_add_handler)
+    app.router.add_post("/api/admin/channels/import", admin_channels_import_handler)
+    app.router.add_post("/api/admin/channels/{channel_id}/toggle", admin_channel_toggle_handler)
+    app.router.add_delete("/api/admin/channels/{channel_id}", admin_channel_delete_handler)
+    app.router.add_post("/api/app/login", app_login_handler)
+    app.router.add_get("/api/app/me", app_me_handler)
+    app.router.add_get("/api/app/catalog", app_catalog_handler)
     app.router.add_post("/webhook/pushinpay", pushinpay_webhook_handler)
+
+
+async def portal_admin_handler(request: web.Request) -> web.Response:
+    """Serve o Painel Web Exclusivo do Administrador (/admin)."""
+    if STATIC_ADMIN.exists():
+        return web.FileResponse(STATIC_ADMIN)
+    return web.Response(text="Brazil IPTV Admin Panel", content_type="text/html")
+
+
+async def admin_login_handler(request: web.Request) -> web.Response:
+    """Autentica o administrador para gerenciar a lista de canais/filmes."""
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "JSON inválido."}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "Payload inválido."}, status=400)
+
+    login = str(data.get("login", "")).strip()
+    password = str(data.get("password", ""))
+    rate_key = f"admin:{_client_ip(request)}"
+    now_ts = time.monotonic()
+    if len(_prune_attempts(rate_key, now_ts)) >= _LOGIN_MAX_ATTEMPTS:
+        return web.json_response(
+            {"ok": False, "error": "Muitas tentativas. Aguarde alguns minutos."},
+            status=429,
+        )
+
+    async with get_session() as session:
+        ok, msg, using_default = await authenticate_admin_web_async(session, login, password)
+    if not ok:
+        recent = _prune_attempts(rate_key, now_ts)
+        recent.append(now_ts)
+        _LOGIN_ATTEMPTS[rate_key] = recent
+        return web.json_response({"ok": False, "error": msg}, status=401)
+
+    _LOGIN_ATTEMPTS.pop(rate_key, None)
+    token = sign_session_token(0, "admin", ttl_seconds=86400 * 3)
+    resp = web.json_response(
+        {"ok": True, "message": msg, "using_default_password": using_default}
+    )
+    is_https = request.secure or request.headers.get("X-Forwarded-Proto", "").lower() == "https"
+    resp.set_cookie(
+        ADMIN_SESSION_COOKIE,
+        token,
+        max_age=86400 * 3,
+        httponly=True,
+        samesite="Lax",
+        secure=is_https,
+        path="/",
+    )
+    return resp
+
+
+async def admin_logout_handler(request: web.Request) -> web.Response:
+    resp = web.json_response({"ok": True})
+    is_https = request.secure or request.headers.get("X-Forwarded-Proto", "").lower() == "https"
+    resp.del_cookie(ADMIN_SESSION_COOKIE, path="/", secure=is_https)
+    return resp
+
+
+async def admin_session_handler(request: web.Request) -> web.Response:
+    return web.json_response({"ok": True, "authenticated": _is_authenticated_admin(request)})
+
+
+async def admin_change_password_handler(request: web.Request) -> web.Response:
+    """Permite ao administrador autenticado alterar login/senha no banco."""
+    if not _is_authenticated_admin(request):
+        return web.json_response({"ok": False, "error": "Acesso restrito ao Admin."}, status=401)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "JSON inválido."}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "Payload inválido."}, status=400)
+
+    current_pw = str(data.get("current_password", ""))
+    new_pw = str(data.get("new_password", ""))
+    new_login = str(data.get("new_login", "")).strip() or None
+
+    async with get_session() as session:
+        ok, msg = await change_admin_web_credentials(
+            session,
+            current_password=current_pw,
+            new_password=new_pw,
+            new_login=new_login,
+        )
+    if not ok:
+        return web.json_response({"ok": False, "error": msg}, status=400)
+    return web.json_response({"ok": True, "message": msg})
+
+
+async def admin_channels_list_handler(request: web.Request) -> web.Response:
+    if not _is_authenticated_admin(request):
+        return web.json_response({"ok": False, "error": "Acesso restrito ao Admin."}, status=401)
+    cat = request.query.get("category")
+    search = request.query.get("q")
+    async with get_session() as session:
+        items = await list_channels(session, only_active=False, category=cat, search=search)
+        summary = await get_catalog_summary(session)
+        apk_url = await get_effective_apk_url(session)
+    return web.json_response(
+        {
+            "ok": True,
+            "summary": summary,
+            "apk_url": apk_url,
+            "apk_available": has_local_apk_file() or bool(apk_url),
+            "items": [serialize_channel(it) for it in items],
+        }
+    )
+
+
+async def download_apk_handler(request: web.Request) -> web.Response:
+    """Serve o arquivo .apk local (se existir) ou redireciona para a URL configurada."""
+    if has_local_apk_file():
+        return web.FileResponse(
+            LOCAL_APK_PATH,
+            headers={
+                "Content-Disposition": 'attachment; filename="brazil-iptv.apk"',
+                "Content-Type": "application/vnd.android.package-archive",
+            },
+        )
+    async with get_session() as session:
+        apk_url = await get_effective_apk_url(session)
+    if apk_url:
+        raise web.HTTPFound(location=apk_url)
+    return web.json_response(
+        {
+            "ok": False,
+            "error": (
+                "APK ainda não publicado para download. "
+                "Configure a URL do APK no Painel Admin (/admin) ou no bot."
+            ),
+        },
+        status=404,
+    )
+
+
+async def admin_apk_url_handler(request: web.Request) -> web.Response:
+    """Permite ao Admin configurar ou limpar a URL oficial de download do APK."""
+    if not _is_authenticated_admin(request):
+        return web.json_response({"ok": False, "error": "Acesso restrito ao Admin."}, status=401)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "JSON inválido."}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "Payload inválido."}, status=400)
+
+    raw_url = str(data.get("apk_url", "")).strip()
+    if raw_url and not is_valid_http_url(raw_url):
+        return web.json_response(
+            {"ok": False, "error": "URL inválida. Use http:// ou https://."}, status=400
+        )
+
+    async with get_session() as session:
+        await set_dynamic_setting(session, KEY_APK_DOWNLOAD_URL, raw_url)
+    return web.json_response(
+        {
+            "ok": True,
+            "apk_url": raw_url,
+            "message": (
+                "Link do APK atualizado no Bot e Painéis!"
+                if raw_url
+                else "Link do APK removido."
+            ),
+        }
+    )
+
+
+async def admin_channels_add_handler(request: web.Request) -> web.Response:
+    if not _is_authenticated_admin(request):
+        return web.json_response({"ok": False, "error": "Acesso restrito ao Admin."}, status=401)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "JSON inválido."}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "Payload inválido."}, status=400)
+
+    async with get_session() as session:
+        ok, msg, item = await add_single_channel(
+            session,
+            title=str(data.get("title", "")),
+            category=str(data.get("category", "Canais")),
+            group_title=str(data.get("group_title", "Geral")),
+            stream_url=str(data.get("stream_url", "")),
+            logo_url=str(data.get("logo_url", "")),
+            epg_id=str(data.get("epg_id", "")),
+        )
+    if not ok or item is None:
+        return web.json_response({"ok": False, "error": msg}, status=400)
+    return web.json_response({"ok": True, "message": msg, "item": serialize_channel(item)})
+
+
+async def admin_channels_import_handler(request: web.Request) -> web.Response:
+    if not _is_authenticated_admin(request):
+        return web.json_response({"ok": False, "error": "Acesso restrito ao Admin."}, status=401)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "JSON inválido."}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "Payload inválido."}, status=400)
+
+    replace = bool(data.get("replace", False))
+    m3u_url = str(data.get("m3u_url", "")).strip()
+    raw_text = str(data.get("m3u_text", "")).strip()
+
+    async with get_session() as session:
+        if m3u_url:
+            ok, msg, total, counts = await import_channels_from_url(
+                session, m3u_url, replace_existing=replace
+            )
+            if not ok:
+                return web.json_response({"ok": False, "error": msg}, status=400)
+            return web.json_response(
+                {"ok": True, "message": msg, "total": total, "counts": counts}
+            )
+        if raw_text:
+            total, counts = await import_channels_from_text(
+                session, raw_text, replace_existing=replace
+            )
+            if total == 0:
+                return web.json_response(
+                    {"ok": False, "error": "Nenhum item M3U válido encontrado."},
+                    status=400,
+                )
+            return web.json_response(
+                {
+                    "ok": True,
+                    "message": f"{total} itens importados com sucesso.",
+                    "total": total,
+                    "counts": counts,
+                }
+            )
+    return web.json_response(
+        {"ok": False, "error": "Informe m3u_url ou m3u_text."}, status=400
+    )
+
+
+async def admin_channel_toggle_handler(request: web.Request) -> web.Response:
+    if not _is_authenticated_admin(request):
+        return web.json_response({"ok": False, "error": "Acesso restrito ao Admin."}, status=401)
+    try:
+        ch_id = int(request.match_info["channel_id"])
+    except (KeyError, ValueError):
+        return web.json_response({"ok": False, "error": "ID inválido."}, status=400)
+
+    async with get_session() as session:
+        item = (
+            await session.execute(select(ChannelItem).where(ChannelItem.id == ch_id))
+        ).scalar_one_or_none()
+        if item is None:
+            return web.json_response({"ok": False, "error": "Item não encontrado."}, status=404)
+        item.is_active = not item.is_active
+        await session.commit()
+        await session.refresh(item)
+    return web.json_response({"ok": True, "item": serialize_channel(item)})
+
+
+async def admin_channel_delete_handler(request: web.Request) -> web.Response:
+    if not _is_authenticated_admin(request):
+        return web.json_response({"ok": False, "error": "Acesso restrito ao Admin."}, status=401)
+    try:
+        ch_id = int(request.match_info["channel_id"])
+    except (KeyError, ValueError):
+        return web.json_response({"ok": False, "error": "ID inválido."}, status=400)
+
+    async with get_session() as session:
+        item = (
+            await session.execute(select(ChannelItem).where(ChannelItem.id == ch_id))
+        ).scalar_one_or_none()
+        if item is None:
+            return web.json_response({"ok": False, "error": "Item não encontrado."}, status=404)
+        await session.delete(item)
+        await session.commit()
+    return web.json_response({"ok": True})
+
+
+async def _fetch_active_user_account(session, user_id: int) -> IPTVAccount | None:
+    now_utc = datetime.now(UTC)
+    accounts = list(
+        (
+            await session.execute(
+                select(IPTVAccount)
+                .where(
+                    IPTVAccount.assigned_user_id == user_id,
+                    IPTVAccount.is_used.is_(True),
+                    (
+                        IPTVAccount.client_label.is_(None)
+                        | IPTVAccount.assigned_order_id.is_not(None)
+                    ),
+                )
+                .order_by(IPTVAccount.id.desc())
+            )
+        ).scalars()
+    )
+    for acc in accounts:
+        if acc.expires_at is None:
+            return acc
+        exp = (
+            acc.expires_at.replace(tzinfo=UTC)
+            if acc.expires_at.tzinfo is None
+            else acc.expires_at
+        )
+        if exp > now_utc:
+            return acc
+    return None
+
+
+async def app_login_handler(request: web.Request) -> web.Response:
+    """Endpoint de login do App Android IPTV (/api/app/login) com Bearer Token."""
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "JSON inválido."}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "Payload inválido."}, status=400)
+
+    login = str(data.get("login", "")).strip()
+    password = str(data.get("password", ""))
+    rate_key = f"app:{_client_ip(request)}:{login.lower()}"
+    now_ts = time.monotonic()
+    if len(_prune_attempts(rate_key, now_ts)) >= _LOGIN_MAX_ATTEMPTS:
+        return web.json_response(
+            {"ok": False, "error": "Muitas tentativas. Aguarde alguns minutos."},
+            status=429,
+        )
+
+    async with get_session() as session:
+        ok, msg, user = await authenticate_portal_user(
+            session, portal_type="user", raw_login=login, raw_password=password
+        )
+        if not ok or user is None:
+            recent = _prune_attempts(rate_key, now_ts)
+            recent.append(now_ts)
+            _LOGIN_ATTEMPTS[rate_key] = recent
+            status_code = 403 if "bloqueada" in msg else 401
+            return web.json_response({"ok": False, "error": msg}, status=status_code)
+
+        _LOGIN_ATTEMPTS.pop(rate_key, None)
+        active_acc = await _fetch_active_user_account(session, user.id)
+        summary = await get_catalog_summary(session)
+
+    token = sign_session_token(user.id, "user", ttl_seconds=86400 * 14)
+    return web.json_response(
+        {
+            "ok": True,
+            "access_token": token,
+            "message": msg,
+            "has_active_subscription": active_acc is not None,
+            "user": {
+                "id": user.id,
+                "full_name": user.full_name,
+                "web_login": user.web_login or "",
+                "username": user.username or "",
+            },
+            "account": _serialize_account(active_acc) if active_acc else None,
+            "catalog_version": summary["catalog_version"],
+        }
+    )
+
+
+async def app_me_handler(request: web.Request) -> web.Response:
+    """Retorna perfil, assinatura ativa e versão atual do catálogo para o App Android."""
+    user = await _get_app_user(request)
+    if user is None:
+        return web.json_response({"ok": False, "error": "Token inválido ou expirado."}, status=401)
+    async with get_session() as session:
+        active_acc = await _fetch_active_user_account(session, user.id)
+        summary = await get_catalog_summary(session)
+    return web.json_response(
+        {
+            "ok": True,
+            "has_active_subscription": active_acc is not None,
+            "user": {
+                "id": user.id,
+                "full_name": user.full_name,
+                "web_login": user.web_login or "",
+                "username": user.username or "",
+            },
+            "account": _serialize_account(active_acc) if active_acc else None,
+            "catalog_version": summary["catalog_version"],
+        }
+    )
+
+
+async def app_catalog_handler(request: web.Request) -> web.Response:
+    """Retorna lista de canais/filmes/séries para clientes autenticados no App Android."""
+    user = await _get_app_user(request)
+    if user is None:
+        return web.json_response({"ok": False, "error": "Token inválido ou expirado."}, status=401)
+
+    category = request.query.get("category")
+    search = request.query.get("q")
+    async with get_session() as session:
+        active_acc = await _fetch_active_user_account(session, user.id)
+        if active_acc is None:
+            return web.json_response(
+                {
+                    "ok": False,
+                    "error": (
+                        "Sua assinatura está expirada ou pendente. "
+                        "Adquira ou renove pelo bot."
+                    ),
+                },
+                status=403,
+            )
+        items = await list_channels(session, only_active=True, category=category, search=search)
+        summary = await get_catalog_summary(session)
+
+    return web.json_response(
+        {
+            "ok": True,
+            "catalog_version": summary["catalog_version"],
+            "total": len(items),
+            "by_category": summary["by_category"],
+            "items": [serialize_channel(it) for it in items],
+        }
+    )

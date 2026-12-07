@@ -15,8 +15,14 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.config import settings
 from bot.models import IPTVAccount, User
+from bot.services.settings_service import (
+    KEY_ADMIN_WEB_LOGIN,
+    KEY_ADMIN_WEB_PASSWORD_HASH,
+    get_dynamic_setting,
+    set_dynamic_setting,
+)
 
-PortalRole = Literal["user", "reseller"]
+PortalRole = Literal["user", "reseller", "admin"]
 _LOGIN_RE = re.compile(r"^[a-z0-9._-]{3,64}$")
 
 
@@ -57,10 +63,17 @@ def verify_password(password: str, stored_hash: str | None) -> bool:
     return hmac.compare_digest(computed, expected)
 
 
+_EPHEMERAL_SESSION_SECRET = secrets.token_bytes(32)
+
+
 def _session_secret() -> bytes:
     explicit = (settings.WEB_SESSION_SECRET or settings.TELEGRAM_WEBHOOK_SECRET or "").strip()
-    seed = explicit or f"brazil-iptv-web:{settings.TELEGRAM_BOT_TOKEN}"
-    return hashlib.sha256(seed.encode("utf-8")).digest()
+    if explicit:
+        return hashlib.sha256(explicit.encode("utf-8")).digest()
+    bot_tok = (settings.TELEGRAM_BOT_TOKEN or "").strip()
+    if bot_tok:
+        return hashlib.sha256(f"brazil-iptv-web:{bot_tok}".encode("utf-8")).digest()
+    return _EPHEMERAL_SESSION_SECRET
 
 
 def sign_session_token(user_id: int, role: PortalRole, ttl_seconds: int = 86400 * 7) -> str:
@@ -93,9 +106,93 @@ def verify_session_token(token: str | None) -> tuple[int, PortalRole] | None:
         exp = int(data["exp"])
     except (ValueError, KeyError, TypeError, json.JSONDecodeError):
         return None
-    if exp < int(time.time()) or role not in ("user", "reseller"):
+    if exp < int(time.time()) or role not in ("user", "reseller", "admin"):
         return None
     return uid, role  # type: ignore[return-value]
+
+
+def _const_eq(a: str, b: str) -> bool:
+    return hmac.compare_digest(a.encode("utf-8"), b.encode("utf-8"))
+
+
+def authenticate_admin_web(raw_login: str, raw_password: str) -> tuple[bool, str]:
+    """Autentica administrador de forma síncrona usando .env ou padrão admin/admin."""
+    configured_login = normalize_login(settings.ADMIN_WEB_LOGIN or "admin")
+    configured_pass = (settings.ADMIN_WEB_PASSWORD or "").strip() or "admin"
+    provided_login = normalize_login(raw_login)
+    if not provided_login or not raw_password:
+        return False, "Informe login e senha de administrador."
+    login_ok = _const_eq(provided_login, configured_login)
+    pass_ok = _const_eq(raw_password, configured_pass)
+    if not (login_ok and pass_ok):
+        return False, "Credenciais de administrador inválidas."
+    return True, "Administrador autenticado."
+
+
+async def authenticate_admin_web_async(
+    session: AsyncSession,
+    raw_login: str,
+    raw_password: str,
+) -> tuple[bool, str, bool]:
+    """
+    Autentica o administrador no Painel Web (/admin).
+    Ordem de precedência:
+    1) Hash salvo no banco (BotSetting: admin_web_password_hash)
+    2) ADMIN_WEB_PASSWORD no .env (se definida)
+    3) Padrão inicial: login='admin', senha='admin' (retorna using_default=True)
+    """
+    provided_login = normalize_login(raw_login)
+    if not provided_login or not raw_password:
+        return False, "Informe login e senha de administrador.", False
+
+    db_login = await get_dynamic_setting(
+        session, KEY_ADMIN_WEB_LOGIN, settings.ADMIN_WEB_LOGIN or "admin"
+    )
+    configured_login = normalize_login(db_login) or "admin"
+    if not _const_eq(provided_login, configured_login):
+        return False, "Credenciais de administrador inválidas.", False
+
+    db_hash = await get_dynamic_setting(session, KEY_ADMIN_WEB_PASSWORD_HASH, "")
+    if db_hash:
+        if not verify_password(raw_password, db_hash):
+            return False, "Credenciais de administrador inválidas.", False
+        return True, "Administrador autenticado.", False
+
+    env_pass = (settings.ADMIN_WEB_PASSWORD or "").strip()
+    if env_pass:
+        if not _const_eq(raw_password, env_pass):
+            return False, "Credenciais de administrador inválidas.", False
+        return True, "Administrador autenticado.", False
+
+    if not _const_eq(raw_password, "admin"):
+        return False, "Credenciais de administrador inválidas.", False
+    return True, "Administrador autenticado (usando senha padrão).", True
+
+
+async def change_admin_web_credentials(
+    session: AsyncSession,
+    current_password: str,
+    new_password: str,
+    new_login: str | None = None,
+) -> tuple[bool, str]:
+    """Valida a senha atual do admin e grava novo hash scrypt no banco."""
+    db_login = await get_dynamic_setting(
+        session, KEY_ADMIN_WEB_LOGIN, settings.ADMIN_WEB_LOGIN or "admin"
+    )
+    ok, msg, _ = await authenticate_admin_web_async(session, db_login, current_password)
+    if not ok:
+        return False, "Senha atual do administrador incorreta."
+    if len(new_password) < 6 or len(new_password) > 128:
+        return False, "A nova senha deve ter entre 6 e 128 caracteres."
+
+    if new_login is not None and new_login.strip():
+        norm_new = normalize_login(new_login)
+        if not is_valid_login(norm_new):
+            return False, "Login inválido (3-64 chars: letras, números, ., _, -)."
+        await set_dynamic_setting(session, KEY_ADMIN_WEB_LOGIN, norm_new)
+
+    await set_dynamic_setting(session, KEY_ADMIN_WEB_PASSWORD_HASH, hash_password(new_password))
+    return True, "Senha do administrador atualizada com sucesso."
 
 
 async def set_user_web_credentials(
@@ -200,7 +297,7 @@ async def authenticate_portal_user(
             )
             if exp <= now_utc:
                 continue
-        if hmac.compare_digest(raw_password, acc.password) and acc.assigned_user_id:
+        if _const_eq(raw_password, acc.password) and acc.assigned_user_id:
             owner = (
                 await session.execute(select(User).where(User.id == acc.assigned_user_id))
             ).scalar_one_or_none()

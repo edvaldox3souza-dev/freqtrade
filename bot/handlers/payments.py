@@ -29,7 +29,10 @@ from bot.services.order_service import (
     format_account_card,
     format_brl,
 )
-from bot.services.pix_service import PixChargeResult, check_pushinpay_payment
+from bot.services.pix_service import (
+    PixChargeResult,
+    check_pushinpay_payment_details,
+)
 from bot.services.settings_service import get_effective_pix_config
 from bot.ui import back_home_keyboard, payment_keyboard, safe_edit_or_send
 
@@ -157,7 +160,7 @@ async def cb_check_order_pix(query: CallbackQuery, callback_data: OrderCheckCb) 
 
         try:
             cfg = await get_effective_pix_config(session)
-            status = await check_pushinpay_payment(
+            status, val_cents = await check_pushinpay_payment_details(
                 order.external_payment_id,
                 pushinpay_token=cfg.pushinpay_token,
                 pushinpay_api_url=cfg.pushinpay_api_url,
@@ -172,6 +175,11 @@ async def cb_check_order_pix(query: CallbackQuery, callback_data: OrderCheckCb) 
         if status not in ("paid", "approved", "completed", "settled"):
             await query.answer(
                 f"Status atual do PIX: {status}. Aguarde compensação.", show_alert=True
+            )
+            return
+        if val_cents is not None and val_cents < order.amount_cents:
+            await query.answer(
+                "Valor pago diverge do valor do pedido. Contate o suporte.", show_alert=True
             )
             return
 

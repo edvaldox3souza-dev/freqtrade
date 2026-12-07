@@ -4,7 +4,7 @@ from aiogram import F, Router
 from aiogram.filters import Command, CommandStart
 from aiogram.fsm.context import FSMContext
 from aiogram.fsm.state import State, StatesGroup
-from aiogram.types import CallbackQuery, Message
+from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMarkup, Message
 from aiogram.utils.text_decorations import html_decoration
 
 from bot.callbacks import MenuCb
@@ -12,7 +12,14 @@ from bot.config import settings
 from bot.database import get_session
 from bot.services.auth_service import set_user_web_credentials
 from bot.services.iptv_service import get_or_create_user
-from bot.ui import back_home_keyboard, main_menu_keyboard, safe_edit_or_send, web_auth_keyboard
+from bot.services.settings_service import get_effective_apk_url, has_local_apk_file
+from bot.ui import (
+    _is_telegram_safe_url,
+    back_home_keyboard,
+    main_menu_keyboard,
+    safe_edit_or_send,
+    web_auth_keyboard,
+)
 
 logger = logging.getLogger("brazil_iptv.start")
 router = Router(name="start_router")
@@ -120,6 +127,52 @@ async def cb_home(query: CallbackQuery, state: FSMContext) -> None:
 async def cb_players(query: CallbackQuery, state: FSMContext) -> None:
     await state.clear()
     await safe_edit_or_send(query, PLAYERS_GUIDE_TEXT, back_home_keyboard())
+
+
+@router.callback_query(MenuCb.filter(F.action == "download_apk"))
+async def cb_download_apk(query: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
+    async with get_session() as session:
+        ext_url = await get_effective_apk_url(session)
+
+    if has_local_apk_file():
+        dl_url = f"{settings.effective_website_url().rstrip('/')}/download/apk"
+    elif ext_url:
+        dl_url = ext_url
+    else:
+        dl_url = ""
+
+    if not dl_url or not _is_telegram_safe_url(dl_url):
+        await safe_edit_or_send(
+            query,
+            "📲 <b>App Android (Brazil IPTV .apk)</b>\n"
+            "━━━━━━━━━━━━━━━━━━━━━━\n"
+            "⏳ O arquivo <code>.apk</code> oficial ainda não foi publicado pelo administrador.\n\n"
+            "<i>Se você é o Admin, configure o link do APK no Painel Web (/admin).</i>",
+            back_home_keyboard(),
+        )
+        return
+
+    kb = InlineKeyboardMarkup(
+        inline_keyboard=[
+            [InlineKeyboardButton(text="⬇️ Baixar APK Agora", url=dl_url)],
+            [
+                InlineKeyboardButton(
+                    text="🏠 Menu Principal",
+                    callback_data=MenuCb(action="home").pack(),
+                )
+            ],
+        ]
+    )
+    await safe_edit_or_send(
+        query,
+        "📲 <b>App Android Oficial (Brazil IPTV)</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        "1️⃣ Baixe e instale o arquivo <code>.apk</code> no seu Android / TV Box.\n"
+        "2️⃣ Faça login usando seu <b>usuário e senha</b> recebidos após a compra.\n"
+        "3️⃣ A lista de canais e filmes sincroniza automaticamente!",
+        kb,
+    )
 
 
 @router.callback_query(MenuCb.filter(F.action == "support"))

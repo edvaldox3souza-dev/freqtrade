@@ -125,3 +125,25 @@ class Order(Base):
     paid_at: Mapped[datetime | None] = mapped_column(DateTime(timezone=True), nullable=True)
 
     user: Mapped["User"] = relationship(back_populates="orders")
+
+
+class ChannelItem(Base):
+    """Canal ao vivo, filme ou série gerenciado pelo Admin para o App IPTV."""
+
+    __tablename__ = "channel_items"
+
+    id: Mapped[int] = mapped_column(Integer, primary_key=True, autoincrement=True)
+    title: Mapped[str] = mapped_column(String(180), index=True)
+    category: Mapped[str] = mapped_column(
+        String(32), default="Canais", index=True
+    )  # Canais | Filmes | Séries
+    group_title: Mapped[str] = mapped_column(String(128), default="Geral")
+    stream_url: Mapped[str] = mapped_column(Text)
+    logo_url: Mapped[str | None] = mapped_column(Text, nullable=True)
+    epg_id: Mapped[str | None] = mapped_column(String(128), nullable=True)
+    is_active: Mapped[bool] = mapped_column(Boolean, default=True, index=True)
+    sort_order: Mapped[int] = mapped_column(Integer, default=0)
+    created_at: Mapped[datetime] = mapped_column(DateTime(timezone=True), default=utcnow)
+    updated_at: Mapped[datetime] = mapped_column(
+        DateTime(timezone=True), default=utcnow, onupdate=utcnow
+    )
