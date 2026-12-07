@@ -1,0 +1,127 @@
+{
+  "bot_name": "Unkiorra RenderQuantV4_RiskExits DRY-RUN",
+  "max_open_trades": 3,
+  "force_entry_enable": false,
+  "stake_currency": "USDT",
+  "stake_amount": "unlimited",
+  "tradable_balance_ratio": 0.99,
+  "fiat_display_currency": "",
+  "dry_run": true,
+  "dry_run_wallet": 14.713,
+  "cancel_open_orders_on_exit": false,
+  "trading_mode": "spot",
+  "margin_mode": "",
+  "internals": {
+    "process_throttle_secs": 15
+  },
+  "unfilledtimeout": {
+    "entry": 3,
+    "exit": 3,
+    "exit_timeout_count": 2,
+    "unit": "minutes"
+  },
+  "entry_pricing": {
+    "price_side": "same",
+    "use_order_book": true,
+    "order_book_top": 1,
+    "price_last_balance": 0.0,
+    "check_depth_of_market": {
+      "enabled": false,
+      "bids_to_ask_delta": 1
+    }
+  },
+  "exit_pricing": {
+    "price_side": "same",
+    "use_order_book": true,
+    "order_book_top": 1
+  },
+  "exchange": {
+    "name": "kraken",
+    "key": "",
+    "secret": "",
+    "ccxt_config": {
+      "enableRateLimit": true
+    },
+    "ccxt_async_config": {},
+    "pair_whitelist": [
+      "BTC/USDT",
+      "ETH/USDT",
+      "SOL/USDT",
+      "XRP/USDT",
+      "ADA/USDT",
+      "LINK/USDT"
+    ],
+    "pair_blacklist": []
+  },
+  "pairlists": [
+    {
+      "method": "StaticPairList"
+    }
+  ],
+  "api_server": {
+    "enabled": true,
+    "listen_ip_address": "0.0.0.0",
+    "listen_port": 10000,
+    "verbosity": "error",
+    "enable_openapi": false,
+    "jwt_secret_key": "CHANGE_ME_VIA_ENV_OR_SECRET_FILE",
+    "ws_token": "CHANGE_ME_VIA_ENV_OR_SECRET_FILE",
+    "CORS_origins": [],
+    "username": "freqtrader",
+    "password": "CHANGE_ME_VIA_ENV_OR_SECRET_FILE"
+  },
+  "strategy": "RenderQuantV4_RiskExits",
+  "initial_state": "running",
+  "order_types": {
+    "entry": "limit",
+    "exit": "limit",
+    "emergency_exit": "market",
+    "force_entry": "market",
+    "force_exit": "market",
+    "stoploss": "market",
+    "stoploss_on_exchange": true,
+    "stoploss_on_exchange_interval": 60,
+    "stoploss_on_exchange_limit_ratio": 0.99
+  },
+  "telegram": {
+    "enabled": false,
+    "token": "",
+    "chat_id": "",
+    "keyboard": [
+      [
+        "🎯 Mudar Estratégia",
+        "❓ Por Que Não?"
+      ],
+      [
+        "📊 Operações Abertas",
+        "💰 Resultados"
+      ],
+      [
+        "💳 Saldo da Conta",
+        "📈 Desempenho"
+      ],
+      [
+        "📋 Pares Ativos",
+        "🏆 Por Moeda"
+      ],
+      [
+        "▶️ Iniciar Robô",
+        "⏸️ Pausar Robô"
+      ],
+      [
+        "🏦 Corretora",
+        "🧠 Guardião IA"
+      ],
+      [
+        "🩺 Diagnóstico",
+        "⚙️ Configurações"
+      ],
+      [
+        "❓ Ajuda (Guia)"
+      ]
+    ]
+  },
+  "timeframe": "4h",
+  "user_data_dir": "/freqtrade/user_data",
+  "strategy_path": "/freqtrade/user_data/strategies"
+}
