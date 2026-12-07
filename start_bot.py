@@ -2845,9 +2845,9 @@ def install_pt_br_hooks() -> None:
             orig_add_handler(self, CommandHandler("modo_real", lambda u, c: _cmd_modo(u, c, False)))
             orig_add_handler(self, MessageHandler(filters.TEXT, _btn_cb), group=-1)
             try:
-            if hasattr(self, "add_error_handler"):
-                self.add_error_handler(_unkiorra_error_handler)
-                print("[telegram] Error handler registrado no Application.", flush=True)
+                if hasattr(self, "add_error_handler"):
+                    self.add_error_handler(_unkiorra_error_handler)
+                    print("[telegram] Error handler registrado no Application.", flush=True)
         except Exception as exc:
             print(f"[telegram] Falha ao registrar error handler: {exc}", flush=True)
         print("PT-BR_BUTTON_HANDLER_REGISTERED", flush=True)
