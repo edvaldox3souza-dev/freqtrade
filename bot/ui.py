@@ -501,6 +501,12 @@ def admin_channels_keyboard() -> InlineKeyboardMarkup:
         inline_keyboard=[
             [
                 InlineKeyboardButton(
+                    text="📋 Listas Salvas",
+                    callback_data=AdminActionCb(action="channels_presets").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
                     text="📥 Importar M3U (Adicionar)",
                     callback_data=AdminActionCb(action="channels_add_m3u").pack(),
                 )

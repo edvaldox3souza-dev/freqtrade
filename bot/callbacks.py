@@ -60,3 +60,7 @@ class AdminActionCb(CallbackData, prefix="ad"):
 class AdminOrderCb(CallbackData, prefix="ao"):
     action: str  # approve | reject
     order_id: int
+
+
+class AdminPresetCb(CallbackData, prefix="ap"):
+    preset_id: str

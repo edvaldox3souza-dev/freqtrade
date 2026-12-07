@@ -11,7 +11,7 @@ from aiogram.types import CallbackQuery, InlineKeyboardButton, InlineKeyboardMar
 from aiogram.utils.text_decorations import html_decoration
 from sqlalchemy import delete, func, select, update
 
-from bot.callbacks import AdminActionCb, AdminOrderCb
+from bot.callbacks import AdminActionCb, AdminOrderCb, AdminPresetCb
 from bot.config import settings
 from bot.database import get_session
 from bot.models import ChannelItem, IPTVAccount, Order, Plan, User
@@ -32,6 +32,7 @@ from bot.services.settings_service import (
     KEY_PIX_KEY,
     KEY_PUSHINPAY_TOKEN,
     get_effective_pix_config,
+    get_saved_m3u_lists,
     mask_secret,
     set_dynamic_setting,
 )
@@ -846,6 +847,82 @@ async def cb_admin_channels(cb: CallbackQuery, state: FSMContext) -> None:
         return
     await state.clear()
     await _render_admin_channels(cb)
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "channels_presets"))
+async def cb_admin_channels_presets(cb: CallbackQuery, state: FSMContext) -> None:
+    if not _is_admin(cb.from_user.id):
+        await cb.answer("Acesso restrito ao administrador.", show_alert=True)
+        return
+    await state.clear()
+    async with get_session() as session:
+        lists = await get_saved_m3u_lists(session)
+    if not lists:
+        await safe_edit_or_send(
+            cb,
+            "📋 <b>Listas Salvas</b>\n━━━━━━━━━━━━━━━━━━━━━━\n"
+            "Nenhuma lista M3U salva nas configurações ainda.",
+            admin_channels_keyboard(),
+        )
+        return
+    rows = [
+        [
+            InlineKeyboardButton(
+                text=f"📺 {it['name'][:20]}",
+                callback_data=AdminPresetCb(preset_id=it["id"]).pack(),
+            )
+        ]
+        for it in lists
+    ]
+    rows.append(
+        [
+            InlineKeyboardButton(
+                text="⬅️ Voltar",
+                callback_data=AdminActionCb(action="channels").pack(),
+            )
+        ]
+    )
+    await safe_edit_or_send(
+        cb,
+        "📋 <b>Listas M3U Salvas</b>\n━━━━━━━━━━━━━━━━━━━━━━\n"
+        "Toque em uma lista abaixo para ativar/atualizar direto no APK:",
+        InlineKeyboardMarkup(inline_keyboard=rows),
+    )
+
+
+@router.callback_query(AdminPresetCb.filter())
+async def cb_admin_activate_preset(
+    cb: CallbackQuery, callback_data: AdminPresetCb, state: FSMContext
+) -> None:
+    if not _is_admin(cb.from_user.id):
+        await cb.answer("Acesso restrito ao administrador.", show_alert=True)
+        return
+    await state.clear()
+    await cb.answer("Importando lista para o APK...")
+    async with get_session() as session:
+        lists = await get_saved_m3u_lists(session)
+        target = next((it for it in lists if it["id"] == callback_data.preset_id), None)
+        if target is None:
+            await safe_edit_or_send(cb, "❌ Lista não encontrada.", admin_channels_keyboard())
+            return
+        ok, msg_res, total, counts = await import_channels_from_url(
+            session, target["url"], replace_existing=True
+        )
+    if not ok:
+        await safe_edit_or_send(
+            cb, f"❌ Falha ao ativar: {html_decoration.quote(msg_res)}", admin_channels_keyboard()
+        )
+        return
+    await safe_edit_or_send(
+        cb,
+        f"✅ <b>Lista Ativada no APK: {html_decoration.quote(target['name'])}</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"• Total importado: <code>{total}</code>\n"
+        f"• Canais: <code>{counts.get('Canais', 0)}</code> | "
+        f"Filmes: <code>{counts.get('Filmes', 0)}</code> | "
+        f"Séries: <code>{counts.get('Séries', 0)}</code>",
+        admin_channels_keyboard(),
+    )
 
 
 @router.callback_query(

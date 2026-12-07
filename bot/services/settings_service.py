@@ -1,3 +1,5 @@
+import json
+import secrets
 from dataclasses import dataclass
 from pathlib import Path
 from urllib.parse import urlparse
@@ -17,6 +19,7 @@ KEY_PIX_CITY = "pix_city"
 KEY_ADMIN_WEB_LOGIN = "admin_web_login"
 KEY_ADMIN_WEB_PASSWORD_HASH = "admin_web_password_hash"  # noqa: S105
 KEY_APK_DOWNLOAD_URL = "apk_download_url"
+KEY_SAVED_M3U_LISTS = "saved_m3u_lists"
 LOCAL_APK_PATH = (
     Path(__file__).resolve().parent.parent / "web_static" / "downloads" / "brazil-iptv.apk"
 )
@@ -44,6 +47,74 @@ async def get_effective_apk_url(session: AsyncSession) -> str:
     if env_url and is_valid_http_url(env_url):
         return env_url
     return ""
+
+
+async def get_saved_m3u_lists(session: AsyncSession) -> list[dict[str, str]]:
+    """Retorna listas M3U salvas pelo Admin para seleção rápida."""
+    raw = await get_dynamic_setting(session, KEY_SAVED_M3U_LISTS, "[]")
+    try:
+        data = json.loads(raw)
+    except json.JSONDecodeError:
+        return []
+    if not isinstance(data, list):
+        return []
+    out: list[dict[str, str]] = []
+    for item in data:
+        if isinstance(item, dict) and item.get("url"):
+            out.append(
+                {
+                    "id": str(item.get("id") or ""),
+                    "name": str(item.get("name") or "Lista M3U")[:64],
+                    "url": str(item.get("url") or "").strip(),
+                    "status": str(item.get("status") or "Active")[:32],
+                }
+            )
+    return out
+
+
+async def save_m3u_preset(
+    session: AsyncSession,
+    name: str,
+    url: str,
+    status: str = "Active",
+) -> tuple[bool, str, list[dict[str, str]]]:
+    """Adiciona ou atualiza uma lista M3U salva nas configurações do Admin."""
+    clean_url = (url or "").strip()
+    clean_name = (name or "").strip()[:64] or "Lista IPTV"
+    if not is_valid_http_url(clean_url):
+        return False, "URL inválida. Use http:// ou https://", []
+
+    lists = await get_saved_m3u_lists(session)
+    for it in lists:
+        if it["url"] == clean_url:
+            it["name"] = clean_name
+            it["status"] = status[:32]
+            await set_dynamic_setting(
+                session, KEY_SAVED_M3U_LISTS, json.dumps(lists, ensure_ascii=False)
+            )
+            return True, "Lista M3U salva atualizada.", lists
+
+    lists.append(
+        {
+            "id": secrets.token_hex(4),
+            "name": clean_name,
+            "url": clean_url,
+            "status": status[:32],
+        }
+    )
+    await set_dynamic_setting(
+        session, KEY_SAVED_M3U_LISTS, json.dumps(lists, ensure_ascii=False)
+    )
+    return True, "Lista M3U salva nas configurações.", lists
+
+
+async def delete_m3u_preset(session: AsyncSession, preset_id: str) -> list[dict[str, str]]:
+    """Remove uma lista M3U salva pelo ID."""
+    lists = [it for it in await get_saved_m3u_lists(session) if it.get("id") != preset_id]
+    await set_dynamic_setting(
+        session, KEY_SAVED_M3U_LISTS, json.dumps(lists, ensure_ascii=False)
+    )
+    return lists
 
 
 @dataclass(slots=True)

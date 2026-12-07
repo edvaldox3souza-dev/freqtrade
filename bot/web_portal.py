@@ -35,10 +35,13 @@ from bot.services.pix_service import check_pushinpay_payment_details
 from bot.services.settings_service import (
     KEY_APK_DOWNLOAD_URL,
     LOCAL_APK_PATH,
+    delete_m3u_preset,
     get_effective_apk_url,
     get_effective_pix_config,
+    get_saved_m3u_lists,
     has_local_apk_file,
     is_valid_http_url,
+    save_m3u_preset,
     set_dynamic_setting,
 )
 from bot.services.xtream_service import get_player_status
@@ -708,6 +711,12 @@ def register_portal_routes(app: web.Application) -> None:
     app.router.add_get("/api/admin/session", admin_session_handler)
     app.router.add_post("/api/admin/change-password", admin_change_password_handler)
     app.router.add_post("/api/admin/apk-url", admin_apk_url_handler)
+    app.router.add_post("/api/admin/saved-lists", admin_saved_lists_add_handler)
+    app.router.add_post(
+        "/api/admin/saved-lists/{preset_id}/activate",
+        admin_saved_lists_activate_handler,
+    )
+    app.router.add_delete("/api/admin/saved-lists/{preset_id}", admin_saved_lists_delete_handler)
     app.router.add_get("/api/admin/channels", admin_channels_list_handler)
     app.router.add_post("/api/admin/channels", admin_channels_add_handler)
     app.router.add_post("/api/admin/channels/import", admin_channels_import_handler)
@@ -818,12 +827,14 @@ async def admin_channels_list_handler(request: web.Request) -> web.Response:
         items = await list_channels(session, only_active=False, category=cat, search=search)
         summary = await get_catalog_summary(session)
         apk_url = await get_effective_apk_url(session)
+        saved_lists = await get_saved_m3u_lists(session)
     return web.json_response(
         {
             "ok": True,
             "summary": summary,
             "apk_url": apk_url,
             "apk_available": has_local_apk_file() or bool(apk_url),
+            "saved_lists": saved_lists,
             "items": [serialize_channel(it) for it in items],
         }
     )
@@ -884,6 +895,60 @@ async def admin_apk_url_handler(request: web.Request) -> web.Response:
                 else "Link do APK removido."
             ),
         }
+    )
+
+
+async def admin_saved_lists_add_handler(request: web.Request) -> web.Response:
+    """Salva uma URL M3U testada/aprovada nas configurações do Admin."""
+    if not _is_authenticated_admin(request):
+        return web.json_response({"ok": False, "error": "Acesso restrito ao Admin."}, status=401)
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "JSON inválido."}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "Payload inválido."}, status=400)
+
+    async with get_session() as session:
+        ok, msg, lists = await save_m3u_preset(
+            session,
+            name=str(data.get("name", "")),
+            url=str(data.get("url", "")),
+            status=str(data.get("status", "Active")),
+        )
+    if not ok:
+        return web.json_response({"ok": False, "error": msg}, status=400)
+    return web.json_response({"ok": True, "message": msg, "saved_lists": lists})
+
+
+async def admin_saved_lists_delete_handler(request: web.Request) -> web.Response:
+    if not _is_authenticated_admin(request):
+        return web.json_response({"ok": False, "error": "Acesso restrito ao Admin."}, status=401)
+    preset_id = request.match_info.get("preset_id", "").strip()
+    async with get_session() as session:
+        lists = await delete_m3u_preset(session, preset_id)
+    return web.json_response({"ok": True, "saved_lists": lists})
+
+
+async def admin_saved_lists_activate_handler(request: web.Request) -> web.Response:
+    """Importa e ativa uma lista M3U salva diretamente para o APK (substituindo a atual)."""
+    if not _is_authenticated_admin(request):
+        return web.json_response({"ok": False, "error": "Acesso restrito ao Admin."}, status=401)
+    preset_id = request.match_info.get("preset_id", "").strip()
+    async with get_session() as session:
+        lists = await get_saved_m3u_lists(session)
+        target = next((it for it in lists if it.get("id") == preset_id), None)
+        if target is None:
+            return web.json_response(
+                {"ok": False, "error": "Lista salva não encontrada."}, status=404
+            )
+        ok, msg, total, counts = await import_channels_from_url(
+            session, target["url"], replace_existing=True
+        )
+    if not ok:
+        return web.json_response({"ok": False, "error": msg}, status=400)
+    return web.json_response(
+        {"ok": True, "message": f"{target['name']}: {msg}", "total": total, "counts": counts}
     )
 
 

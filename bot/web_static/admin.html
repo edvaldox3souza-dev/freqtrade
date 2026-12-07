@@ -98,6 +98,18 @@
       </div>
 
       <div class="card">
+        <h3 style="margin-top:0;">Listas M3U Salvas (Selecionar para o APK)</h3>
+        <p style="margin:0 0 10px;color:var(--muted);font-size:.86rem;">Selecione uma lista aprovada para importar e atualizar o APK em 1 clique.</p>
+        <div id="savedListsBox"></div>
+        <div class="row" style="margin-top:12px;">
+          <input id="presetName" placeholder="Nome (ex.: Xinobeod Principal)" style="flex:1;min-width:180px;" />
+          <input id="presetUrl" placeholder="http://.../get.php?..." style="flex:2;min-width:240px;" />
+          <button class="secondary" onclick="savePresetList()">Salvar Lista</button>
+        </div>
+        <div id="presetMsg"></div>
+      </div>
+
+      <div class="card">
         <h3 style="margin-top:0;">Importar Lista M3U (URL ou Texto)</h3>
         <label>URL da Playlist M3U (.m3u / .m3u8)</label>
         <input id="m3uUrl" placeholder="https://exemplo.com/lista.m3u" />
@@ -246,6 +258,7 @@
       $('stSeries').textContent = d.summary.by_category['Séries'] || 0;
       $('catVersion').textContent = 'Versão: ' + d.summary.catalog_version;
       if ($('apkUrlInput')) $('apkUrlInput').value = d.apk_url || '';
+      renderSavedLists(d.saved_lists || []);
       const tb = $('chRows');
       tb.innerHTML = '';
       for (const it of d.items) {
@@ -298,6 +311,74 @@
       const d = await r.json();
       showMsg('addMsg', d.ok, d.ok ? d.message : (d.error || 'Erro ao adicionar.'));
       if (d.ok) { $('chTitle').value = ''; $('chUrl').value = ''; $('chLogo').value = ''; loadChannels(); }
+    }
+    function renderSavedLists(lists) {
+      const box = $('savedListsBox');
+      box.innerHTML = '';
+      if (!lists.length) {
+        const p = document.createElement('div');
+        p.style.color = 'var(--muted)';
+        p.style.fontSize = '.85rem';
+        p.textContent = 'Nenhuma lista salva ainda.';
+        box.appendChild(p);
+        return;
+      }
+      for (const it of lists) {
+        const row = document.createElement('div');
+        row.className = 'stat row';
+        row.style.justifyContent = 'space-between';
+        row.style.marginBottom = '8px';
+        const info = document.createElement('div');
+        const strong = document.createElement('strong');
+        strong.textContent = it.name + ' ';
+        const badge = document.createElement('span');
+        badge.className = 'badge';
+        badge.textContent = it.status || 'Active';
+        const urlEl = document.createElement('div');
+        urlEl.style.color = 'var(--muted)';
+        urlEl.style.fontSize = '.78rem';
+        urlEl.style.wordBreak = 'break-all';
+        urlEl.textContent = it.url;
+        info.append(strong, badge, urlEl);
+        const actions = document.createElement('div');
+        actions.className = 'row';
+        const bAct = document.createElement('button');
+        bAct.className = 'accent';
+        bAct.textContent = 'Ativar no APK';
+        bAct.onclick = () => activatePreset(it.id);
+        const bDel = document.createElement('button');
+        bDel.className = 'danger';
+        bDel.textContent = 'Remover';
+        bDel.onclick = () => deletePreset(it.id);
+        actions.append(bAct, bDel);
+        row.append(info, actions);
+        box.appendChild(row);
+      }
+    }
+    async function savePresetList() {
+      const r = await fetch('/api/admin/saved-lists', {
+        method: 'POST',
+        headers: {'Content-Type': 'application/json'},
+        body: JSON.stringify({ name: $('presetName').value.trim(), url: $('presetUrl').value.trim() })
+      });
+      if (r.status === 401) return checkSession();
+      const d = await r.json();
+      showMsg('presetMsg', d.ok, d.ok ? d.message : (d.error || 'Erro ao salvar.'));
+      if (d.ok) { $('presetName').value = ''; $('presetUrl').value = ''; renderSavedLists(d.saved_lists || []); }
+    }
+    async function activatePreset(id) {
+      showMsg('presetMsg', true, 'Importando lista para o APK... aguarde alguns segundos.');
+      const r = await fetch(`/api/admin/saved-lists/${id}/activate`, { method: 'POST' });
+      if (r.status === 401) return checkSession();
+      const d = await r.json();
+      showMsg('presetMsg', d.ok, d.ok ? d.message : (d.error || 'Falha ao ativar lista.'));
+      if (d.ok) loadChannels();
+    }
+    async function deletePreset(id) {
+      const r = await fetch(`/api/admin/saved-lists/${id}`, { method: 'DELETE' });
+      if (r.status === 401) return checkSession();
+      const d = await r.json();
+      if (d.ok) renderSavedLists(d.saved_lists || []);
     }
     async function saveApkUrl() {
       const r = await fetch('/api/admin/apk-url', {

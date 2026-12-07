@@ -8,7 +8,7 @@ from dataclasses import dataclass
 from urllib.parse import urlparse
 
 import httpx
-from sqlalchemy import delete, func, select
+from sqlalchemy import delete, func, insert, select
 from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.models import ChannelItem
@@ -17,8 +17,8 @@ logger = logging.getLogger("brazil_iptv.channels")
 
 _ATTR_RE = re.compile(r'([a-zA-Z0-9_-]+)="([^"]*)"')
 _ALLOWED_CATEGORIES = {"Canais", "Filmes", "Séries"}
-_MAX_M3U_BYTES = 5 * 1024 * 1024  # 5 MB limite de proteção contra OOM/DoS
-_MAX_IMPORT_ITEMS = 10_000
+_MAX_M3U_BYTES = 100 * 1024 * 1024  # 100 MB teto de stream
+_MAX_IMPORT_ITEMS = 5000
 _IMPORT_LOCK = asyncio.Lock()
 
 
@@ -159,6 +159,41 @@ def parse_m3u_content(raw_text: str, default_category: str = "Canais") -> list[P
     return items
 
 
+async def _persist_parsed_channels(
+    session: AsyncSession,
+    parsed: list[ParsedChannel],
+    replace_existing: bool = False,
+) -> tuple[int, dict[str, int]]:
+    if not parsed:
+        return 0, {"Canais": 0, "Filmes": 0, "Séries": 0}
+
+    counts = {"Canais": 0, "Filmes": 0, "Séries": 0}
+    rows: list[dict] = []
+    for idx, ch in enumerate(parsed):
+        cat = ch.category if ch.category in _ALLOWED_CATEGORIES else "Canais"
+        counts[cat] = counts.get(cat, 0) + 1
+        rows.append(
+            {
+                "title": ch.title,
+                "category": cat,
+                "group_title": ch.group_title,
+                "stream_url": ch.stream_url,
+                "logo_url": ch.logo_url,
+                "epg_id": ch.epg_id,
+                "is_active": True,
+                "sort_order": idx,
+            }
+        )
+
+    async with _IMPORT_LOCK:
+        if replace_existing:
+            await session.execute(delete(ChannelItem))
+        for start in range(0, len(rows), 500):
+            await session.execute(insert(ChannelItem), rows[start : start + 500])
+        await session.commit()
+    return len(rows), counts
+
+
 async def import_channels_from_text(
     session: AsyncSession,
     raw_text: str,
@@ -167,29 +202,7 @@ async def import_channels_from_text(
 ) -> tuple[int, dict[str, int]]:
     """Importa canais/filmes/séries para o banco de dados a partir de M3U ou texto."""
     parsed = parse_m3u_content(raw_text, default_category=default_category)[:_MAX_IMPORT_ITEMS]
-    if not parsed:
-        return 0, {"Canais": 0, "Filmes": 0, "Séries": 0}
-
-    async with _IMPORT_LOCK:
-        if replace_existing:
-            await session.execute(delete(ChannelItem))
-        counts = {"Canais": 0, "Filmes": 0, "Séries": 0}
-        for idx, ch in enumerate(parsed):
-            row = ChannelItem(
-                title=ch.title,
-                category=ch.category if ch.category in _ALLOWED_CATEGORIES else "Canais",
-                group_title=ch.group_title,
-                stream_url=ch.stream_url,
-                logo_url=ch.logo_url,
-                epg_id=ch.epg_id,
-                is_active=True,
-                sort_order=idx,
-            )
-            session.add(row)
-            counts[row.category] = counts.get(row.category, 0) + 1
-
-        await session.commit()
-    return len(parsed), counts
+    return await _persist_parsed_channels(session, parsed, replace_existing=replace_existing)
 
 
 async def import_channels_from_url(
@@ -197,26 +210,36 @@ async def import_channels_from_url(
     m3u_url: str,
     replace_existing: bool = False,
 ) -> tuple[bool, str, int, dict[str, int]]:
-    """Baixa uma playlist M3U remota via HTTP(S) com proteção SSRF e limite de tamanho."""
+    """Baixa uma playlist M3U remota em streaming com proteção SSRF e limite de itens."""
     clean_url = (m3u_url or "").strip()
     safe_ok, safe_err = await _is_safe_public_url(clean_url)
     if not safe_ok:
         return False, safe_err, 0, {}
 
     try:
-        chunks = bytearray()
+        collected_lines: list[str] = []
+        total_bytes = 0
+        url_count = 0
         async with (
-            httpx.AsyncClient(timeout=20.0, follow_redirects=False) as client,
+            httpx.AsyncClient(timeout=25.0, follow_redirects=False) as client,
             client.stream("GET", clean_url) as resp,
         ):
             if 300 <= resp.status_code < 400:
                 return False, "Redirecionamentos externos não são permitidos na URL M3U.", 0, {}
             resp.raise_for_status()
-            async for chunk in resp.aiter_bytes():
-                chunks.extend(chunk)
-                if len(chunks) > _MAX_M3U_BYTES:
-                    return False, "Playlist M3U excede o limite máximo de 5 MB.", 0, {}
-        text_body = chunks.decode("utf-8", errors="replace")
+            async for line in resp.aiter_lines():
+                total_bytes += len(line.encode("utf-8", errors="ignore")) + 1
+                if total_bytes > _MAX_M3U_BYTES:
+                    break
+                s_line = line.strip()
+                if not s_line:
+                    continue
+                collected_lines.append(s_line)
+                if not s_line.startswith("#"):
+                    url_count += 1
+                    if url_count >= _MAX_IMPORT_ITEMS:
+                        break
+        text_body = "\n".join(collected_lines)
     except Exception as exc:
         logger.warning("Erro ao baixar lista M3U %s: %s", clean_url, exc)
         return False, "Falha ao baixar a playlist M3U. Verifique a URL e tente novamente.", 0, {}
