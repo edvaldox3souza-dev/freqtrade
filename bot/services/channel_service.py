@@ -289,15 +289,18 @@ async def list_channels(
     session: AsyncSession,
     only_active: bool = True,
     category: str | None = None,
+    group_title: str | None = None,
     search: str | None = None,
-    limit: int = 500,
+    limit: int = 1000,
 ) -> list[ChannelItem]:
-    """Lista canais/filmes/séries ordenados por categoria e ordem."""
+    """Lista canais/filmes/séries ordenados por categoria, grupo e título."""
     stmt = select(ChannelItem)
     if only_active:
         stmt = stmt.where(ChannelItem.is_active.is_(True))
     if category and category in _ALLOWED_CATEGORIES:
         stmt = stmt.where(ChannelItem.category == category)
+    if group_title and group_title.strip():
+        stmt = stmt.where(ChannelItem.group_title == group_title.strip())
     if search and search.strip():
         clean_s = search.strip()[:80].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         q = f"%{clean_s}%"
@@ -306,8 +309,24 @@ async def list_channels(
             | ChannelItem.group_title.ilike(q, escape="\\")
         )
     safe_limit = max(1, min(int(limit), 2000))
-    stmt = stmt.order_by(ChannelItem.sort_order.asc(), ChannelItem.id.asc()).limit(safe_limit)
+    stmt = stmt.order_by(
+        ChannelItem.category.asc(),
+        ChannelItem.group_title.asc(),
+        ChannelItem.title.asc(),
+    ).limit(safe_limit)
     return list((await session.execute(stmt)).scalars().all())
+
+
+async def list_channel_groups(
+    session: AsyncSession,
+    category: str | None = None,
+) -> list[str]:
+    """Retorna os grupos distintos ativos ordenados alfabeticamente."""
+    stmt = select(ChannelItem.group_title).where(ChannelItem.is_active.is_(True)).distinct()
+    if category and category in _ALLOWED_CATEGORIES:
+        stmt = stmt.where(ChannelItem.category == category)
+    stmt = stmt.order_by(ChannelItem.group_title.asc()).limit(100)
+    return [str(g) for g in (await session.execute(stmt)).scalars().all() if g]
 
 
 async def get_catalog_summary(session: AsyncSession) -> dict:

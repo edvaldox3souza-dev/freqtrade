@@ -26,12 +26,20 @@ from bot.services.channel_service import (
     get_catalog_summary,
     import_channels_from_text,
     import_channels_from_url,
+    list_channel_groups,
     list_channels,
     serialize_channel,
 )
 from bot.services.iptv_service import generate_reseller_access, renew_reseller_access
-from bot.services.order_service import confirm_order_payment, format_account_card
-from bot.services.pix_service import check_pushinpay_payment_details
+from bot.services.order_service import (
+    confirm_order_payment,
+    create_plan_order,
+    format_account_card,
+)
+from bot.services.pix_service import (
+    build_pix_qr_png,
+    check_pushinpay_payment_details,
+)
 from bot.services.settings_service import (
     KEY_APK_DOWNLOAD_URL,
     LOCAL_APK_PATH,
@@ -725,6 +733,9 @@ def register_portal_routes(app: web.Application) -> None:
     app.router.add_post("/api/app/login", app_login_handler)
     app.router.add_get("/api/app/me", app_me_handler)
     app.router.add_get("/api/app/catalog", app_catalog_handler)
+    app.router.add_get("/api/app/plans", app_plans_handler)
+    app.router.add_post("/api/app/orders/pix", app_create_pix_order_handler)
+    app.router.add_get("/api/app/orders/{order_id}/status", app_order_status_handler)
     app.router.add_post("/webhook/pushinpay", pushinpay_webhook_handler)
 
 
@@ -1231,6 +1242,7 @@ async def app_catalog_handler(request: web.Request) -> web.Response:
     user, is_admin = ctx
 
     category = request.query.get("category")
+    group_title = request.query.get("group")
     search = request.query.get("q")
     async with get_session() as session:
         if not is_admin:
@@ -1248,7 +1260,15 @@ async def app_catalog_handler(request: web.Request) -> web.Response:
                     },
                     status=403,
                 )
-        items = await list_channels(session, only_active=True, category=category, search=search)
+        items = await list_channels(
+            session,
+            only_active=True,
+            category=category,
+            group_title=group_title,
+            search=search,
+            limit=1000,
+        )
+        groups = await list_channel_groups(session, category=category)
         summary = await get_catalog_summary(session)
 
     return web.json_response(
@@ -1257,6 +1277,171 @@ async def app_catalog_handler(request: web.Request) -> web.Response:
             "catalog_version": summary["catalog_version"],
             "total": len(items),
             "by_category": summary["by_category"],
+            "groups": groups,
             "items": [serialize_channel(it) for it in items],
         }
     )
+
+
+async def app_plans_handler(request: web.Request) -> web.Response:
+    """Lista os planos IPTV ativos para assinatura/renovação dentro do App Android."""
+    async with get_session() as session:
+        plans = list(
+            (
+                await session.execute(
+                    select(Plan).where(Plan.is_active.is_(True)).order_by(Plan.sort_order.asc())
+                )
+            ).scalars()
+        )
+    return web.json_response(
+        {
+            "ok": True,
+            "plans": [
+                {
+                    "id": p.id,
+                    "name": p.name,
+                    "description": p.description,
+                    "duration_days": p.duration_days,
+                    "screens": p.screens,
+                    "price_cents": p.price_cents,
+                }
+                for p in plans
+            ],
+        }
+    )
+
+
+async def app_create_pix_order_handler(request: web.Request) -> web.Response:
+    """Gera pedido e cobrança PIX (PushinPay ou EMV + QR Code) direto para o App Android."""
+    ctx = await _get_app_context(request)
+    if ctx is None:
+        return web.json_response({"ok": False, "error": "Token inválido ou expirado."}, status=401)
+    user, is_admin = ctx
+    if is_admin or user is None:
+        return web.json_response(
+            {"ok": False, "error": "Conta Admin já possui acesso ilimitado."},
+            status=400,
+        )
+
+    try:
+        data = await request.json()
+    except Exception:
+        return web.json_response({"ok": False, "error": "JSON inválido."}, status=400)
+    if not isinstance(data, dict):
+        return web.json_response({"ok": False, "error": "Payload inválido."}, status=400)
+
+    try:
+        plan_id = int(data.get("plan_id", 0))
+    except (TypeError, ValueError):
+        plan_id = 0
+
+    async with get_session() as session:
+        plan = (
+            await session.execute(
+                select(Plan).where(Plan.id == plan_id, Plan.is_active.is_(True))
+            )
+        ).scalar_one_or_none()
+        if plan is None:
+            return web.json_response({"ok": False, "error": "Plano não encontrado."}, status=404)
+
+        order, pix_res = await create_plan_order(session, user, plan)
+        if not pix_res.pix_code:
+            return web.json_response(
+                {
+                    "ok": False,
+                    "error": (
+                        "PIX não configurado no servidor. "
+                        "Configure PushinPay ou Chave PIX no /admin."
+                    ),
+                },
+                status=503,
+            )
+
+        import base64
+
+        png_bytes = build_pix_qr_png(pix_res.pix_code, getattr(pix_res, "qr_base64", None))
+        qr_b64 = base64.b64encode(png_bytes).decode("ascii")
+
+        return web.json_response(
+            {
+                "ok": True,
+                "order_id": order.id,
+                "plan_name": plan.name,
+                "amount_cents": order.amount_cents,
+                "provider": pix_res.provider,
+                "pix_code": pix_res.pix_code,
+                "qr_base64": qr_b64,
+                "status": order.status,
+            }
+        )
+
+
+async def app_order_status_handler(request: web.Request) -> web.Response:
+    """Consulta/confirma pagamento PIX de um pedido do usuário autenticado no App."""
+    ctx = await _get_app_context(request)
+    if ctx is None:
+        return web.json_response({"ok": False, "error": "Token inválido ou expirado."}, status=401)
+    user, is_admin = ctx
+    if is_admin or user is None:
+        return web.json_response({"ok": False, "error": "Não aplicável ao Admin."}, status=400)
+
+    try:
+        order_id = int(request.match_info["order_id"])
+    except (KeyError, ValueError):
+        return web.json_response({"ok": False, "error": "ID inválido."}, status=400)
+
+    async with get_session() as session:
+        order = (
+            await session.execute(
+                select(Order).where(Order.id == order_id, Order.user_id == user.id)
+            )
+        ).scalar_one_or_none()
+        if order is None:
+            return web.json_response({"ok": False, "error": "Pedido não encontrado."}, status=404)
+
+        if order.status == "PAID":
+            return web.json_response(
+                {
+                    "ok": True,
+                    "order_id": order.id,
+                    "status": "PAID",
+                    "paid": True,
+                    "message": "Pagamento confirmado! Sua assinatura está ativa.",
+                }
+            )
+
+        if order.payment_provider == "PUSHINPAY" and order.external_payment_id:
+            cfg = await get_effective_pix_config(session)
+            live_status, val_cents = await check_pushinpay_payment_details(
+                order.external_payment_id,
+                pushinpay_token=cfg.pushinpay_token,
+                pushinpay_api_url=cfg.pushinpay_api_url,
+            )
+            if live_status in _PAID_STATUSES and (
+                val_cents is None or val_cents >= order.amount_cents
+            ):
+                ok, _, _, msg = await confirm_order_payment(session, order.id)
+                if ok:
+                    return web.json_response(
+                        {
+                            "ok": True,
+                            "order_id": order.id,
+                            "status": "PAID",
+                            "paid": True,
+                            "message": msg,
+                        }
+                    )
+
+        return web.json_response(
+            {
+                "ok": True,
+                "order_id": order.id,
+                "status": order.status,
+                "paid": False,
+                "message": (
+                    "Aguardando confirmação do pagamento PIX."
+                    if order.payment_provider == "PUSHINPAY"
+                    else "PIX gerado! Envie o comprovante ao suporte para liberação."
+                ),
+            }
+        )

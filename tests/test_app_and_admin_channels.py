@@ -142,6 +142,32 @@ async def test_admin_channels_rbac_and_app_api_flow(monkeypatch, tmp_path):
         assert d_cat["total"] == 1
         assert d_cat["items"][0]["title"] == "Matrix HD"
         assert d_cat["items"][0]["category"] == "Filmes"
+        assert "Filmes" in d_cat["groups"]
+
+        # 6. Cliente lista planos e gera PIX direto pelo App
+        monkeypatch.setattr(settings, "PIX_KEY", "pix@braziliptv.com.br")
+        r_plans = await client.get("/api/app/plans")
+        assert r_plans.status == 200
+        plans = (await r_plans.json())["plans"]
+        assert len(plans) >= 1
+
+        r_pix = await client.post(
+            "/api/app/orders/pix",
+            headers={"Authorization": f"Bearer {token}"},
+            json={"plan_id": plans[0]["id"]},
+        )
+        assert r_pix.status == 200
+        d_pix = await r_pix.json()
+        assert d_pix["ok"] is True
+        assert d_pix["pix_code"]
+        assert d_pix["qr_base64"]
+
+        r_st = await client.get(
+            f"/api/app/orders/{d_pix['order_id']}/status",
+            headers={"Authorization": f"Bearer {token}"},
+        )
+        assert r_st.status == 200
+        assert (await r_st.json())["ok"] is True
 
     await engine.dispose()
 
