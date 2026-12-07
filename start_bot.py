@@ -1930,11 +1930,43 @@ def install_pt_br_hooks() -> None:
 
 
 
+        async def _unkiorra_error_handler(update, context) -> None:
+        """Loga erros do Telegram sem derrubar o callback (ex.: NetworkError)."""
+        exc = getattr(context, "error", None)
+        print(f"[telegram] Erro nao tratado no Application: {type(exc).__name__}: {exc}", flush=True)
+
+    async def _answer_callback_query_with_retry(q, attempts: int = 3) -> None:
+        """Responde ao callback com retry em falha transitoria de rede.
+
+        Em 2026-12-07, um telegram.error.NetworkError (httpx.ConnectError)
+        no handshake TLS com api.telegram.org derrubou o callback em
+        _cb_unkiorra (q.answer()). Tenta ate 3 vezes com backoff curto e
+        segue em frente se a rede continuar indisponivel.
+        """
+        import httpx
+        from telegram.error import NetworkError
+
+        delays = (1.0, 2.0)
+        for attempt in range(1, attempts + 1):
+            try:
+                await q.answer()
+                return
+            except (NetworkError, httpx.ConnectError) as exc:
+                if attempt < attempts:
+                    delay = delays[attempt - 1] if attempt - 1 < len(delays) else 2.0
+                    print(f"[telegram] q.answer() falhou ({type(exc).__name__}: {exc}) - tentativa {attempt + 1}/{attempts} em {delay:.0f}s.", flush=True)
+                    await asyncio.sleep(delay)
+                else:
+                    print(f"[telegram] q.answer() desistiu apos {attempts} tentativas ({type(exc).__name__}: {exc}) - seguindo sem confirmar o botao.", flush=True)
+            except Exception as exc:
+                print(f"[telegram] q.answer() falhou ({type(exc).__name__}: {exc}) - seguindo.", flush=True)
+                return
+
     async def _cb_unkiorra(update, context):
         q = getattr(update, "callback_query", None)
         if not q or not is_authorized_chat(update):
             return
-        await q.answer()
+        await _answer_callback_query_with_retry(q)
         data = q.data or ""
         tg = tg_ref.get("self")
         cid = str(update.effective_chat.id)
@@ -2812,7 +2844,13 @@ def install_pt_br_hooks() -> None:
             orig_add_handler(self, CommandHandler("modo_simulado", lambda u, c: _cmd_modo(u, c, True)))
             orig_add_handler(self, CommandHandler("modo_real", lambda u, c: _cmd_modo(u, c, False)))
             orig_add_handler(self, MessageHandler(filters.TEXT, _btn_cb), group=-1)
-            print("PT-BR_BUTTON_HANDLER_REGISTERED", flush=True)
+            try:
+            if hasattr(self, "add_error_handler"):
+                self.add_error_handler(_unkiorra_error_handler)
+                print("[telegram] Error handler registrado no Application.", flush=True)
+        except Exception as exc:
+            print(f"[telegram] Falha ao registrar error handler: {exc}", flush=True)
+        print("PT-BR_BUTTON_HANDLER_REGISTERED", flush=True)
         return res
 
     Telegram.__init__ = patched_tg_init
