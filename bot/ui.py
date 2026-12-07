@@ -65,7 +65,7 @@ def main_menu_keyboard(telegram_id: int) -> InlineKeyboardMarkup:
         ],
         [
             InlineKeyboardButton(
-                text="webPanel",
+                text="WebPainel",
                 callback_data=MenuCb(action="web_auth").pack(),
             )
         ],

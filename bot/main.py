@@ -42,7 +42,7 @@ async def configure_bot_commands(bot: Bot) -> None:
         BotCommand(command="planos", description="Ver planos IPTV"),
         BotCommand(command="catalogo", description="Ver e buscar canais, filmes e séries"),
         BotCommand(command="players", description="Apps recomendados e tutorial"),
-        BotCommand(command="site", description="webPanel — Website e login"),
+        BotCommand(command="site", description="WebPainel — Website e login"),
         BotCommand(command="revenda", description="Área do revendedor e créditos"),
         BotCommand(command="acessos", description="Meus acessos IPTV"),
         BotCommand(command="help", description="Ajuda e suporte"),
