@@ -31,9 +31,11 @@ from bot.services.pix_service import test_pushinpay_connection
 from bot.services.settings_service import (
     KEY_PIX_KEY,
     KEY_PUSHINPAY_TOKEN,
+    delete_m3u_preset,
     get_effective_pix_config,
     get_saved_m3u_lists,
     mask_secret,
+    save_m3u_preset,
     set_dynamic_setting,
 )
 from bot.ui import (
@@ -58,6 +60,7 @@ class AdminStates(StatesGroup):
     waiting_pix_key = State()
     waiting_reseller_credits = State()
     waiting_channels_m3u = State()
+    waiting_preset_save = State()
 
 
 def _is_admin(telegram_id: int | None) -> bool:
@@ -849,31 +852,39 @@ async def cb_admin_channels(cb: CallbackQuery, state: FSMContext) -> None:
     await _render_admin_channels(cb)
 
 
-@router.callback_query(AdminActionCb.filter(F.action == "channels_presets"))
-async def cb_admin_channels_presets(cb: CallbackQuery, state: FSMContext) -> None:
-    if not _is_admin(cb.from_user.id):
-        await cb.answer("Acesso restrito ao administrador.", show_alert=True)
-        return
-    await state.clear()
+async def _render_saved_presets(event: Message | CallbackQuery) -> None:
     async with get_session() as session:
         lists = await get_saved_m3u_lists(session)
+    lines = ["📋 <b>Listas M3U Salvas</b>", "━━━━━━━━━━━━━━━━━━━━━━"]
+    rows: list[list[InlineKeyboardButton]] = []
     if not lists:
-        await safe_edit_or_send(
-            cb,
-            "📋 <b>Listas Salvas</b>\n━━━━━━━━━━━━━━━━━━━━━━\n"
-            "Nenhuma lista M3U salva nas configurações ainda.",
-            admin_channels_keyboard(),
-        )
-        return
-    rows = [
+        lines.append("Nenhuma lista salva nas configurações ainda.")
+    else:
+        for idx, it in enumerate(lists, start=1):
+            lines.append(
+                f"{idx}. <b>{html_decoration.quote(it['name'])}</b> "
+                f"(<code>{html_decoration.quote(it.get('status', 'Active'))}</code>)"
+            )
+            rows.append(
+                [
+                    InlineKeyboardButton(
+                        text=f"✅ Ativar #{idx}",
+                        callback_data=AdminPresetCb(action="activate", preset_id=it["id"]).pack(),
+                    ),
+                    InlineKeyboardButton(
+                        text=f"🗑️ Apagar #{idx}",
+                        callback_data=AdminPresetCb(action="delete", preset_id=it["id"]).pack(),
+                    ),
+                ]
+            )
+    rows.append(
         [
             InlineKeyboardButton(
-                text=f"📺 {it['name'][:20]}",
-                callback_data=AdminPresetCb(preset_id=it["id"]).pack(),
+                text="➕ Salvar Nova Lista",
+                callback_data=AdminActionCb(action="channels_save_preset").pack(),
             )
         ]
-        for it in lists
-    ]
+    )
     rows.append(
         [
             InlineKeyboardButton(
@@ -882,15 +893,83 @@ async def cb_admin_channels_presets(cb: CallbackQuery, state: FSMContext) -> Non
             )
         ]
     )
+    await safe_edit_or_send(event, "\n".join(lines), InlineKeyboardMarkup(inline_keyboard=rows))
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "channels_presets"))
+async def cb_admin_channels_presets(cb: CallbackQuery, state: FSMContext) -> None:
+    if not _is_admin(cb.from_user.id):
+        await cb.answer("Acesso restrito ao administrador.", show_alert=True)
+        return
+    await state.clear()
+    await _render_saved_presets(cb)
+
+
+@router.callback_query(AdminActionCb.filter(F.action == "channels_save_preset"))
+async def cb_admin_channels_save_preset_prompt(cb: CallbackQuery, state: FSMContext) -> None:
+    if not _is_admin(cb.from_user.id):
+        await cb.answer("Acesso restrito ao administrador.", show_alert=True)
+        return
+    await state.set_state(AdminStates.waiting_preset_save)
     await safe_edit_or_send(
         cb,
-        "📋 <b>Listas M3U Salvas</b>\n━━━━━━━━━━━━━━━━━━━━━━\n"
-        "Toque em uma lista abaixo para ativar/atualizar direto no APK:",
-        InlineKeyboardMarkup(inline_keyboard=rows),
+        "➕ <b>Salvar Nova Lista M3U</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        "Envie no formato:\n"
+        "<code>Nome da Lista | http://servidor/get.php?...</code>\n\n"
+        "Ou envie apenas o link <code>http://...</code>\n"
+        "Use /cancelar para desistir.",
+        admin_channels_keyboard(),
     )
 
 
-@router.callback_query(AdminPresetCb.filter())
+@router.message(AdminStates.waiting_preset_save, Command("cancel", "cancelar"))
+async def msg_admin_preset_save_cancel(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        await state.clear()
+        return
+    await state.clear()
+    await _render_saved_presets(message)
+
+
+@router.message(AdminStates.waiting_preset_save)
+async def msg_admin_preset_save_receive(message: Message, state: FSMContext) -> None:
+    if not _is_admin(message.from_user.id if message.from_user else None):
+        await state.clear()
+        return
+    raw = (message.text or "").strip()
+    if raw.startswith("/"):
+        await state.clear()
+        await _render_saved_presets(message)
+        return
+    if "|" in raw:
+        name, url = [p.strip() for p in raw.split("|", 1)]
+    else:
+        name, url = "Lista M3U", raw
+    async with get_session() as session:
+        ok, msg, _ = await save_m3u_preset(session, name=name, url=url, status="Salva")
+    if not ok:
+        await message.answer(f"❌ {html_decoration.quote(msg)}")
+        return
+    await state.clear()
+    await _render_saved_presets(message)
+
+
+@router.callback_query(AdminPresetCb.filter(F.action == "delete"))
+async def cb_admin_delete_preset(
+    cb: CallbackQuery, callback_data: AdminPresetCb, state: FSMContext
+) -> None:
+    if not _is_admin(cb.from_user.id):
+        await cb.answer("Acesso restrito ao administrador.", show_alert=True)
+        return
+    await state.clear()
+    async with get_session() as session:
+        await delete_m3u_preset(session, callback_data.preset_id)
+    await cb.answer("Lista removida!", show_alert=True)
+    await _render_saved_presets(cb)
+
+
+@router.callback_query(AdminPresetCb.filter(F.action == "activate"))
 async def cb_admin_activate_preset(
     cb: CallbackQuery, callback_data: AdminPresetCb, state: FSMContext
 ) -> None:
@@ -898,7 +977,7 @@ async def cb_admin_activate_preset(
         await cb.answer("Acesso restrito ao administrador.", show_alert=True)
         return
     await state.clear()
-    await cb.answer("Importando lista para o APK...")
+    await cb.answer("⏳ Importando lista para o APK...")
     async with get_session() as session:
         lists = await get_saved_m3u_lists(session)
         target = next((it for it in lists if it["id"] == callback_data.preset_id), None)

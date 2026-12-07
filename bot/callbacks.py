@@ -63,4 +63,5 @@ class AdminOrderCb(CallbackData, prefix="ao"):
 
 
 class AdminPresetCb(CallbackData, prefix="ap"):
+    action: str  # activate | delete
     preset_id: str
