@@ -4,6 +4,8 @@ import hmac
 import json
 import os
 import re
+import secrets
+import string
 import time
 from typing import Literal
 
@@ -196,3 +198,27 @@ async def authenticate_portal_user(
                 return True, "Autenticado com credenciais do acesso IPTV.", owner
 
     return False, "Usuário ou senha inválidos.", None
+
+
+_ALNUM_CHARS = string.ascii_letters + string.digits
+
+
+async def generate_reseller_web_credentials(session: AsyncSession, user: User) -> tuple[str, str]:
+    """Gera login único compatível com o WebPainel e senha provisória segura."""
+    raw_base = normalize_login(user.username or "")
+    sanitized = re.sub(r"[^a-z0-9._-]", "", raw_base)[:40]
+    if len(sanitized) < 3:
+        sanitized = f"revenda_{user.telegram_id}"
+
+    candidate = sanitized
+    for attempt in range(8):
+        existing_id = (
+            await session.execute(select(User.id).where(User.web_login == candidate))
+        ).scalar_one_or_none()
+        if existing_id is None or existing_id == user.id:
+            break
+        suffix = f"_{user.telegram_id}" if attempt == 0 else f"_{secrets.randbelow(9000) + 1000}"
+        candidate = f"{sanitized[: 64 - len(suffix)]}{suffix}"
+
+    password = "".join(secrets.choice(_ALNUM_CHARS) for _ in range(10))
+    return candidate, password

@@ -15,6 +15,7 @@ from bot.callbacks import AdminActionCb, AdminOrderCb
 from bot.config import settings
 from bot.database import get_session
 from bot.models import IPTVAccount, Order, Plan, User
+from bot.services.auth_service import generate_reseller_web_credentials, hash_password
 from bot.services.iptv_service import (
     _parse_iptv_line,
     add_stock_accounts_bulk,
@@ -32,6 +33,7 @@ from bot.services.settings_service import (
 from bot.ui import (
     admin_home_keyboard,
     admin_pix_keyboard,
+    admin_stock_type_keyboard,
     back_home_keyboard,
     safe_edit_or_send,
 )
@@ -63,7 +65,9 @@ async def _render_admin_home(event: Message | CallbackQuery) -> None:
             ).scalar_one()
             or 0
         )
-        stock_avail = await count_available_stock(session)
+        stock_paid = await count_available_stock(session, is_trial=False)
+        stock_trial = await count_available_stock(session, is_trial=True)
+        stock_avail = stock_paid + stock_trial
         pending_orders = int(
             (
                 await session.execute(
@@ -90,7 +94,8 @@ async def _render_admin_home(event: Message | CallbackQuery) -> None:
         "━━━━━━━━━━━━━━━━━━━━━━\n"
         f"👥 <b>Usuários:</b> <code>{users_total}</code> "
         f"(Revendedores: <code>{resellers_total}</code>)\n"
-        f"📦 <b>Estoque disponível:</b> <code>{stock_avail}</code> contas\n"
+        f"📦 <b>Estoque disponível:</b> <code>{stock_avail}</code> contas "
+        f"(<code>{stock_paid}</code> pagas • <code>{stock_trial}</code> teste)\n"
         f"⏳ <b>Pedidos pendentes:</b> <code>{pending_orders}</code>\n"
         f"💰 <b>Receita confirmada:</b> <code>{format_brl(revenue_cents)}</code>\n\n"
         "<i>Comandos rápidos: /entregar ID host|user|pass</i>"
@@ -265,13 +270,35 @@ async def cb_admin_order_decision(query: CallbackQuery, callback_data: AdminOrde
 
 @router.callback_query(AdminActionCb.filter(F.action == "stock"))
 async def cb_admin_stock_start(query: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
     if not _is_admin(query.from_user.id):
         await query.answer("Acesso restrito.", show_alert=True)
         return
-    await state.set_state(AdminStates.waiting_stock_lines)
     await safe_edit_or_send(
         query,
         "📥 <b>Adicionar Estoque IPTV</b>\n"
+        "━━━━━━━━━━━━━━━━━━━━━━\n"
+        "Escolha em qual estoque deseja inserir as contas:\n\n"
+        "• <b>Estoque Pago:</b> usado em assinaturas e painel de revenda\n"
+        "• <b>Estoque Teste (6h):</b> usado no botão de Teste Grátis",
+        admin_stock_type_keyboard(),
+    )
+
+
+@router.callback_query(AdminActionCb.filter(F.action.in_(["stock_paid", "stock_trial"])))
+async def cb_admin_stock_choose_type(
+    query: CallbackQuery, callback_data: AdminActionCb, state: FSMContext
+) -> None:
+    if not _is_admin(query.from_user.id):
+        await query.answer("Acesso restrito.", show_alert=True)
+        return
+    is_trial = callback_data.action == "stock_trial"
+    await state.set_state(AdminStates.waiting_stock_lines)
+    await state.update_data(is_trial=is_trial)
+    tipo_label = "Teste Grátis (6h)" if is_trial else "Pago (Planos/Revenda)"
+    await safe_edit_or_send(
+        query,
+        f"📥 <b>Adicionar Estoque — {tipo_label}</b>\n"
         "━━━━━━━━━━━━━━━━━━━━━━\n"
         "Envie uma ou mais linhas (1 conta por linha) no formato:\n"
         "<code>http://servidor.com:8080|usuario|senha</code>\n"
@@ -299,16 +326,21 @@ async def msg_admin_stock_lines(message: Message, state: FSMContext) -> None:
         await message.answer("⚠️ Envie ao menos uma linha válida ou /cancel.")
         return
 
+    data = await state.get_data()
+    is_trial = bool(data.get("is_trial", False))
     async with get_session() as session:
-        added = await add_stock_accounts_bulk(session, raw)
-        avail = await count_available_stock(session)
+        added = await add_stock_accounts_bulk(session, raw, is_trial=is_trial)
+        avail_type = await count_available_stock(session, is_trial=is_trial)
+        avail_total = await count_available_stock(session)
 
+    tipo_label = "Teste Grátis (6h)" if is_trial else "Pago"
     await state.clear()
     await safe_edit_or_send(
         message,
-        f"✅ <b>Estoque Atualizado</b>\n━━━━━━━━━━━━━━━━━━━━━━\n"
+        f"✅ <b>Estoque {tipo_label} Atualizado</b>\n━━━━━━━━━━━━━━━━━━━━━━\n"
         f"• Contas adicionadas: <code>{added}</code>\n"
-        f"• Total disponível: <code>{avail}</code>",
+        f"• Disponível ({tipo_label}): <code>{avail_type}</code>\n"
+        f"• Total geral disponível: <code>{avail_total}</code>",
         admin_home_keyboard(),
     )
 
@@ -643,8 +675,9 @@ async def cb_admin_resellers(query: CallbackQuery, state: FSMContext) -> None:
     else:
         lines.append("Nenhum revendedor cadastrado ainda.")
     lines.append(
-        "\nPara habilitar/adicionar créditos a um usuário, envie:\n"
-        "<code>TELEGRAM_ID QUANTIDADE</code> (ex: <code>1560345442 10</code>)\n"
+        "\nPara adicionar ou remover créditos, envie:\n"
+        "<code>TELEGRAM_ID QUANTIDADE</code> "
+        "(ex: <code>1560345442 10</code> ou <code>1560345442 -5</code>)\n"
         "<i>Envie /cancel para voltar.</i>"
     )
     await safe_edit_or_send(query, "\n".join(lines), admin_home_keyboard())
@@ -664,26 +697,36 @@ async def msg_admin_reseller_credits(message: Message, state: FSMContext) -> Non
         return
     raw = (message.text or "").strip()
     parts = raw.split()
+    qty_digits = parts[1].lstrip("-") if len(parts) == 2 else ""
     if (
         len(parts) != 2
         or not (parts[0].isascii() and parts[0].isdecimal())
-        or not (parts[1].isascii() and parts[1].isdecimal())
+        or not (qty_digits.isascii() and qty_digits.isdecimal())
     ):
         await message.answer(
-            "⚠️ Use o formato: <code>TELEGRAM_ID QUANTIDADE</code> (ex: <code>1560345442 10</code>)"
+            "⚠️ Use o formato: <code>TELEGRAM_ID QUANTIDADE</code> "
+            "(ex: <code>1560345442 10</code> ou <code>1560345442 -5</code>)"
         )
         return
     tg_id = int(parts[0])
     qty = int(parts[1])
-    if tg_id <= 0 or qty <= 0 or qty > 10000:
-        await message.answer("⚠️ Informe um TELEGRAM_ID válido (> 0) e quantidade entre 1 e 10000.")
+    if tg_id <= 0 or qty == 0 or abs(qty) > 10000:
+        await message.answer(
+            "⚠️ Informe um TELEGRAM_ID válido (> 0) e quantidade entre "
+            "-10000 e 10000 (diferente de 0)."
+        )
         return
 
+    generated_login: str | None = None
+    generated_password: str | None = None
     async with get_session() as session:
         user = (
             await session.execute(select(User).where(User.telegram_id == tg_id))
         ).scalar_one_or_none()
         if user is None:
+            if qty < 0:
+                await message.answer("⚠️ Usuário não encontrado para remoção de créditos.")
+                return
             user = User(
                 telegram_id=tg_id,
                 full_name=f"Revendedor {tg_id}",
@@ -691,18 +734,74 @@ async def msg_admin_reseller_credits(message: Message, state: FSMContext) -> Non
                 reseller_credits=qty,
             )
             session.add(user)
+            await session.flush()
         else:
-            user.is_reseller = True
-            user.reseller_credits += qty
+            if qty > 0:
+                user.is_reseller = True
+            user.reseller_credits = max(0, user.reseller_credits + qty)
+
+        if qty > 0 and (not user.web_login or not user.web_password_hash):
+            generated_login, generated_password = await generate_reseller_web_credentials(
+                session, user
+            )
+            user.web_login = generated_login
+            user.web_password_hash = hash_password(generated_password)
+
         await session.commit()
         new_credits = user.reseller_credits
+        effective_login = user.web_login
 
     await state.clear()
+
+    notified = False
+    if message.bot and qty > 0:
+        revenda_url = f"{settings.effective_website_url().rstrip('/')}/revenda"
+        if generated_login and generated_password:
+            safe_login = html_decoration.quote(generated_login)
+            safe_pw = html_decoration.quote(generated_password)
+            cred_info = (
+                f"\n\n🌐 <b>Portal do Revendedor:</b> {html_decoration.quote(revenda_url)}"
+                f"\n👤 <b>Login:</b> <code>{safe_login}</code>"
+                f"\n🔑 <b>Senha provisória:</b> <code>{safe_pw}</code>"
+                "\n\n<i>Você pode alterar essas credenciais no bot com /site.</i>"
+            )
+        else:
+            safe_login = html_decoration.quote(effective_login or "")
+            cred_info = (
+                f"\n\n🌐 <b>Portal do Revendedor:</b> {html_decoration.quote(revenda_url)}"
+                f"\n👤 <b>Seu Login:</b> <code>{safe_login}</code>"
+            )
+        try:
+            await message.bot.send_message(
+                tg_id,
+                "🤝 <b>Créditos de Revenda Adicionados!</b>\n"
+                "━━━━━━━━━━━━━━━━━━━━━━\n"
+                f"• Créditos adicionados: <code>+{qty}</code>\n"
+                f"• Saldo atual: <code>{new_credits}</code>"
+                f"{cred_info}",
+                reply_markup=back_home_keyboard(),
+            )
+            notified = True
+        except Exception as exc:
+            logger.warning("Não foi possível notificar revendedor %s: %s", tg_id, exc)
+
+    delta_label = f"+{qty}" if qty > 0 else f"{qty}"
+    extra_admin = ""
+    if generated_login and generated_password:
+        extra_admin = (
+            f"\n• Login web gerado: <code>{html_decoration.quote(generated_login)}</code>"
+            f"\n• Senha provisória: <code>{html_decoration.quote(generated_password)}</code>"
+        )
+    if qty > 0:
+        notify_txt = "Sim" if notified else "Não (usuário ainda não iniciou o bot)"
+        extra_admin += f"\n• Notificado no Telegram: {notify_txt}"
+
     await safe_edit_or_send(
         message,
         f"✅ <b>Revendedor Atualizado</b>\n━━━━━━━━━━━━━━━━━━━━━━\n"
         f"• ID Telegram: <code>{tg_id}</code>\n"
-        f"• Créditos adicionados: <code>+{qty}</code>\n"
-        f"• Saldo total de créditos: <code>{new_credits}</code>",
+        f"• Ajuste de créditos: <code>{delta_label}</code>\n"
+        f"• Saldo total de créditos: <code>{new_credits}</code>"
+        f"{extra_admin}",
         admin_home_keyboard(),
     )

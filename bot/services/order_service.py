@@ -1,6 +1,3 @@
-import re
-import secrets
-import string
 from datetime import UTC, datetime
 from uuid import uuid4
 
@@ -10,7 +7,7 @@ from sqlalchemy.ext.asyncio import AsyncSession
 
 from bot.config import settings
 from bot.models import IPTVAccount, Order, Plan, ResellerPackage, User
-from bot.services.auth_service import hash_password, normalize_login
+from bot.services.auth_service import generate_reseller_web_credentials, hash_password
 from bot.services.iptv_service import allocate_stock_account
 from bot.services.pix_service import PixChargeResult, create_pix_charge
 from bot.services.settings_service import get_effective_pix_config
@@ -121,32 +118,6 @@ async def create_reseller_pack_order(
     return order, pix
 
 
-_ALNUM_CHARS = string.ascii_letters + string.digits
-
-
-async def _generate_reseller_login_and_password(
-    session: AsyncSession, buyer: User
-) -> tuple[str, str]:
-    """Gera login único compatível com o WebPainel e senha provisória segura."""
-    raw_base = normalize_login(buyer.username or "")
-    sanitized = re.sub(r"[^a-z0-9._-]", "", raw_base)[:40]
-    if len(sanitized) < 3:
-        sanitized = f"revenda_{buyer.telegram_id}"
-
-    candidate = sanitized
-    for attempt in range(8):
-        existing_id = (
-            await session.execute(select(User.id).where(User.web_login == candidate))
-        ).scalar_one_or_none()
-        if existing_id is None or existing_id == buyer.id:
-            break
-        suffix = f"_{buyer.telegram_id}" if attempt == 0 else f"_{secrets.randbelow(9000) + 1000}"
-        candidate = f"{sanitized[: 64 - len(suffix)]}{suffix}"
-
-    password = "".join(secrets.choice(_ALNUM_CHARS) for _ in range(10))
-    return candidate, password
-
-
 async def confirm_order_payment(
     session: AsyncSession, order_id: int
 ) -> tuple[bool, Order | None, IPTVAccount | None, str]:
@@ -197,7 +168,7 @@ async def confirm_order_payment(
         generated_login: str | None = None
         generated_password: str | None = None
         if not buyer.web_login or not buyer.web_password_hash:
-            generated_login, generated_password = await _generate_reseller_login_and_password(
+            generated_login, generated_password = await generate_reseller_web_credentials(
                 session, buyer
             )
             user_values["web_login"] = generated_login

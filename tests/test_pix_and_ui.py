@@ -4,6 +4,7 @@ from bot.services.pix_service import build_pix_qr_png, build_static_pix_payload,
 from bot.ui import (
     admin_home_keyboard,
     admin_pix_keyboard,
+    admin_stock_type_keyboard,
     back_home_keyboard,
     catalog_keyboard,
     main_menu_keyboard,
@@ -60,6 +61,7 @@ def test_all_keyboards_respect_mobile_and_callback_limits():
         payment_keyboard(42, allow_check=True),
         back_home_keyboard(),
         admin_home_keyboard(),
+        admin_stock_type_keyboard(),
         admin_pix_keyboard(),
         web_auth_keyboard("https://brazil-iptv-bot.onrender.com"),
     ]

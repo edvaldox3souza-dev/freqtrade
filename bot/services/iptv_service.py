@@ -129,11 +129,12 @@ async def add_stock_accounts_bulk(
     return added
 
 
-async def count_available_stock(session: AsyncSession) -> int:
-    """Retorna quantidade total de contas disponíveis no estoque."""
-    res = await session.execute(
-        select(func.count(IPTVAccount.id)).where(IPTVAccount.is_used.is_(False))
-    )
+async def count_available_stock(session: AsyncSession, is_trial: bool | None = None) -> int:
+    """Retorna quantidade total de contas disponíveis no estoque (opcionalmente por tipo)."""
+    stmt = select(func.count(IPTVAccount.id)).where(IPTVAccount.is_used.is_(False))
+    if is_trial is not None:
+        stmt = stmt.where(IPTVAccount.is_trial.is_(is_trial))
+    res = await session.execute(stmt)
     return int(res.scalar_one() or 0)
 
 

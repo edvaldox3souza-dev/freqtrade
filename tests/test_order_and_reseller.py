@@ -236,3 +236,79 @@ async def test_renew_reseller_access_extends_expiry_and_guards(db_session):
     # Não-revendedor -> falha
     non_res_ok, _, _ = await renew_reseller_access(db_session, other_user, acc.id)
     assert non_res_ok is False
+
+
+async def test_count_stock_by_type_and_admin_reseller_credit_adjust(tmp_path, monkeypatch):
+    from contextlib import asynccontextmanager
+    from types import SimpleNamespace
+    from unittest.mock import AsyncMock
+
+    from bot.handlers.admin import msg_admin_reseller_credits
+    from bot.models import User
+    from bot.services.auth_service import authenticate_portal_user
+
+    db_path = tmp_path / "admin_reseller.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_path.as_posix()}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def _test_get_session():
+        async with session_factory() as sess:
+            yield sess
+
+    monkeypatch.setattr("bot.handlers.admin.get_session", _test_get_session)
+    monkeypatch.setattr("bot.handlers.admin.settings.ADMIN_TELEGRAM_ID", 999999)
+
+    async with session_factory() as sess:
+        await ensure_seed_data(sess)
+        await add_stock_accounts_bulk(sess, "http://dns.br:8080|paid1|p1", is_trial=False)
+        await add_stock_accounts_bulk(sess, "http://dns.br:8080|trial1|p1", is_trial=True)
+        assert await count_available_stock(sess) == 2
+        assert await count_available_stock(sess, is_trial=False) == 1
+        assert await count_available_stock(sess, is_trial=True) == 1
+
+    bot_mock = SimpleNamespace(send_message=AsyncMock())
+    state_mock = SimpleNamespace(clear=AsyncMock())
+    admin_msg = SimpleNamespace(
+        from_user=SimpleNamespace(id=999999),
+        text="881234 5",
+        bot=bot_mock,
+        answer=AsyncMock(),
+    )
+    await msg_admin_reseller_credits(admin_msg, state_mock)
+
+    # Deve ter gerado login/senha web e notificado o usuário
+    assert bot_mock.send_message.await_count == 1
+    sent_args = bot_mock.send_message.await_args
+    assert sent_args.args[0] == 881234
+    assert "Login:" in sent_args.args[1]
+
+    async with session_factory() as sess:
+        u = (await sess.execute(select(User).where(User.telegram_id == 881234))).scalar_one()
+        assert u.is_reseller is True
+        assert u.reseller_credits == 5
+        assert u.web_login is not None and u.web_password_hash is not None
+        ok_auth, _, _ = await authenticate_portal_user(
+            sess,
+            "reseller",
+            u.web_login,
+            sent_args.args[1].split("🔑 <b>Senha provisória:</b> <code>")[1].split("</code>")[0],
+        )
+        assert ok_auth is True
+
+    # Remover 10 créditos de quem só tem 5 -> trava em 0
+    rem_msg = SimpleNamespace(
+        from_user=SimpleNamespace(id=999999),
+        text="881234 -10",
+        bot=bot_mock,
+        answer=AsyncMock(),
+    )
+    await msg_admin_reseller_credits(rem_msg, state_mock)
+
+    async with session_factory() as sess:
+        u = (await sess.execute(select(User).where(User.telegram_id == 881234))).scalar_one()
+        assert u.reseller_credits == 0
+
+    await engine.dispose()

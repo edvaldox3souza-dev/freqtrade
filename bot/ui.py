@@ -416,6 +416,31 @@ def admin_home_keyboard() -> InlineKeyboardMarkup:
     )
 
 
+def admin_stock_type_keyboard() -> InlineKeyboardMarkup:
+    return InlineKeyboardMarkup(
+        inline_keyboard=[
+            [
+                InlineKeyboardButton(
+                    text="💳 Estoque Pago",
+                    callback_data=AdminActionCb(action="stock_paid").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🎁 Estoque Teste (6h)",
+                    callback_data=AdminActionCb(action="stock_trial").pack(),
+                )
+            ],
+            [
+                InlineKeyboardButton(
+                    text="🔙 Painel Admin",
+                    callback_data=AdminActionCb(action="home").pack(),
+                )
+            ],
+        ]
+    )
+
+
 def admin_pix_keyboard() -> InlineKeyboardMarkup:
     return InlineKeyboardMarkup(
         inline_keyboard=[
