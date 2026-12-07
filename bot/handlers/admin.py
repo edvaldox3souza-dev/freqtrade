@@ -121,7 +121,8 @@ async def cb_admin_home(query: CallbackQuery, state: FSMContext) -> None:
 
 
 @router.callback_query(AdminActionCb.filter(F.action == "pending"))
-async def cb_admin_pending(query: CallbackQuery) -> None:
+async def cb_admin_pending(query: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
     if not _is_admin(query.from_user.id):
         await query.answer("Acesso restrito.", show_alert=True)
         return
@@ -179,7 +180,10 @@ async def cb_admin_pending(query: CallbackQuery) -> None:
 
 
 @router.callback_query(AdminOrderCb.filter())
-async def cb_admin_order_decision(query: CallbackQuery, callback_data: AdminOrderCb) -> None:
+async def cb_admin_order_decision(
+    query: CallbackQuery, callback_data: AdminOrderCb, state: FSMContext
+) -> None:
+    await state.clear()
     if not _is_admin(query.from_user.id):
         await query.answer("Acesso restrito.", show_alert=True)
         return
@@ -309,7 +313,7 @@ async def cb_admin_stock_choose_type(
     )
 
 
-@router.message(AdminStates.waiting_stock_lines, F.text == "/cancel")
+@router.message(AdminStates.waiting_stock_lines, Command("cancel"))
 async def msg_admin_stock_cancel(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
@@ -450,7 +454,7 @@ async def cb_admin_broadcast_start(query: CallbackQuery, state: FSMContext) -> N
     )
 
 
-@router.message(AdminStates.waiting_broadcast_text, F.text == "/cancel")
+@router.message(AdminStates.waiting_broadcast_text, Command("cancel"))
 async def msg_admin_broadcast_cancel(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
@@ -567,7 +571,7 @@ async def cb_admin_set_pushinpay(query: CallbackQuery, state: FSMContext) -> Non
     )
 
 
-@router.message(AdminStates.waiting_pushinpay_token, F.text == "/cancel")
+@router.message(AdminStates.waiting_pushinpay_token, Command("cancel"))
 async def msg_admin_pushinpay_cancel(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
@@ -612,7 +616,7 @@ async def cb_admin_set_pix_key(query: CallbackQuery, state: FSMContext) -> None:
     )
 
 
-@router.message(AdminStates.waiting_pix_key, F.text == "/cancel")
+@router.message(AdminStates.waiting_pix_key, Command("cancel"))
 async def msg_admin_pix_key_cancel(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return
@@ -637,7 +641,8 @@ async def msg_admin_pix_key(message: Message, state: FSMContext) -> None:
 
 
 @router.callback_query(AdminActionCb.filter(F.action == "test_pp"))
-async def cb_admin_test_pushinpay(query: CallbackQuery) -> None:
+async def cb_admin_test_pushinpay(query: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
     if not _is_admin(query.from_user.id):
         await query.answer("Acesso restrito.", show_alert=True)
         return
@@ -683,7 +688,7 @@ async def cb_admin_resellers(query: CallbackQuery, state: FSMContext) -> None:
     await safe_edit_or_send(query, "\n".join(lines), admin_home_keyboard())
 
 
-@router.message(AdminStates.waiting_reseller_credits, F.text == "/cancel")
+@router.message(AdminStates.waiting_reseller_credits, Command("cancel"))
 async def msg_admin_reseller_credits_cancel(message: Message, state: FSMContext) -> None:
     if not _is_admin(message.from_user.id if message.from_user else None):
         return

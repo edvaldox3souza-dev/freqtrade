@@ -1,6 +1,9 @@
 import logging
+import time
+from collections.abc import Awaitable, Callable
 from datetime import UTC, datetime
 from pathlib import Path
+from urllib.parse import urlparse
 
 from aiogram import Bot
 from aiogram.utils.text_decorations import html_decoration
@@ -18,7 +21,7 @@ from bot.services.auth_service import (
 )
 from bot.services.iptv_service import generate_reseller_access, renew_reseller_access
 from bot.services.order_service import confirm_order_payment, format_account_card
-from bot.services.pix_service import check_pushinpay_payment
+from bot.services.pix_service import check_pushinpay_payment_details
 from bot.services.settings_service import get_effective_pix_config
 from bot.services.xtream_service import get_player_status
 from bot.ui import back_home_keyboard
@@ -28,6 +31,58 @@ STATIC_INDEX = Path(__file__).resolve().parent / "web_static" / "index.html"
 STATIC_RESELLER = Path(__file__).resolve().parent / "web_static" / "reseller.html"
 SESSION_COOKIE = "brazil_iptv_session"
 _PAID_STATUSES = {"paid", "approved", "completed", "settled"}
+_LOGIN_WINDOW_SEC = 300.0
+_LOGIN_MAX_ATTEMPTS = 10
+_LOGIN_ATTEMPTS: dict[str, list[float]] = {}
+
+
+def reset_login_rate_limiter() -> None:
+    """Limpa o histórico em memória de tentativas de login (útil para testes)."""
+    _LOGIN_ATTEMPTS.clear()
+
+
+def _client_ip(request: web.Request) -> str:
+    xff = request.headers.get("X-Forwarded-For", "").split(",")[0].strip()
+    if xff:
+        return xff
+    return request.remote or "unknown"
+
+
+def _prune_attempts(key: str, now: float) -> list[float]:
+    cutoff = now - _LOGIN_WINDOW_SEC
+    recent = [ts for ts in _LOGIN_ATTEMPTS.get(key, []) if ts >= cutoff]
+    if recent:
+        _LOGIN_ATTEMPTS[key] = recent
+    else:
+        _LOGIN_ATTEMPTS.pop(key, None)
+    return recent
+
+
+@web.middleware
+async def web_security_middleware(
+    request: web.Request,
+    handler: Callable[[web.Request], Awaitable[web.StreamResponse]],
+) -> web.StreamResponse:
+    """Aplica proteção CSRF básica em POST /api/* e headers de segurança HTTP."""
+    if request.method == "POST" and request.path.startswith("/api/"):
+        sec_fetch_site = request.headers.get("Sec-Fetch-Site", "").strip().lower()
+        if sec_fetch_site == "cross-site":
+            return web.json_response(
+                {"ok": False, "error": "Requisição cross-site não autorizada."}, status=403
+            )
+        origin = request.headers.get("Origin", "").strip()
+        if origin and request.host:
+            origin_host = urlparse(origin).netloc.lower()
+            if origin_host and origin_host != request.host.lower():
+                return web.json_response(
+                    {"ok": False, "error": "Origem não autorizada."}, status=403
+                )
+
+    resp = await handler(request)
+    resp.headers.setdefault("X-Content-Type-Options", "nosniff")
+    resp.headers.setdefault("X-Frame-Options", "DENY")
+    resp.headers.setdefault("Referrer-Policy", "strict-origin-when-cross-origin")
+    return resp
 
 
 async def _get_authenticated_context(request: web.Request) -> tuple[User, PortalRole] | None:
@@ -148,6 +203,17 @@ async def login_handler(request: web.Request) -> web.Response:
     login = str(data.get("login", "")).strip()
     password = str(data.get("password", ""))
 
+    rate_key = f"{_client_ip(request)}:{login.lower()}"
+    now_ts = time.monotonic()
+    if len(_prune_attempts(rate_key, now_ts)) >= _LOGIN_MAX_ATTEMPTS:
+        return web.json_response(
+            {
+                "ok": False,
+                "error": "Muitas tentativas de login. Aguarde alguns minutos e tente novamente.",
+            },
+            status=429,
+        )
+
     async with get_session() as session:
         ok, msg, user = await authenticate_portal_user(
             session,
@@ -157,8 +223,13 @@ async def login_handler(request: web.Request) -> web.Response:
         )
 
     if not ok or user is None:
+        recent = _prune_attempts(rate_key, now_ts)
+        recent.append(now_ts)
+        _LOGIN_ATTEMPTS[rate_key] = recent
         status_code = 403 if ("Revendedor" in msg or "bloqueada" in msg) else 401
         return web.json_response({"ok": False, "error": msg}, status=status_code)
+
+    _LOGIN_ATTEMPTS.pop(rate_key, None)
 
     token = sign_session_token(user.id, portal)  # type: ignore[arg-type]
     resp = web.json_response({"ok": True, "role": portal, "message": msg})
@@ -323,7 +394,9 @@ async def account_status_handler(request: web.Request) -> web.Response:
     try:
         st = await get_player_status(acc.host, acc.username, acc.password)
     except Exception as exc:
-        logger.warning("Erro ao consultar player_api para conta #%s: %s", account_id, exc)
+        logger.warning(
+            "Erro ao consultar player_api para conta #%s: %s", account_id, type(exc).__name__
+        )
         st = None
     if not st:
         return web.json_response(
@@ -464,32 +537,38 @@ async def pushinpay_webhook_handler(request: web.Request) -> web.Response:
 
         cfg = await get_effective_pix_config(session)
         try:
-            live_status = await check_pushinpay_payment(
+            live_status, api_value_cents = await check_pushinpay_payment_details(
                 payment_id,
                 pushinpay_token=cfg.pushinpay_token,
                 pushinpay_api_url=cfg.pushinpay_api_url,
             )
         except Exception as exc:
-            logger.warning("Erro ao validar webhook PushinPay %s: %s", payment_id, exc)
+            logger.warning(
+                "Erro ao validar webhook PushinPay %s: %s", payment_id, type(exc).__name__
+            )
             return web.json_response({"ok": False, "error": "pushinpay_check_failed"}, status=502)
 
         if live_status not in _PAID_STATUSES:
             return web.json_response({"ok": True, "ignored": f"status_{live_status}"})
 
         raw_value = body.get("value") if body.get("value") is not None else nested.get("value")
-        if raw_value is not None and str(raw_value).strip().isdecimal():
-            paid_cents = int(str(raw_value).strip())
-            if paid_cents < order.amount_cents:
-                logger.warning(
-                    "Webhook PushinPay %s com valor divergente (pago=%s, esperado=%s).",
-                    payment_id,
-                    paid_cents,
-                    order.amount_cents,
-                )
-                return web.json_response(
-                    {"ok": False, "error": "amount_mismatch"},
-                    status=400,
-                )
+        payload_cents = (
+            int(str(raw_value).strip())
+            if raw_value is not None and str(raw_value).strip().isdecimal()
+            else None
+        )
+        paid_cents = api_value_cents if api_value_cents is not None else payload_cents
+        if paid_cents is not None and paid_cents < order.amount_cents:
+            logger.warning(
+                "Webhook PushinPay %s com valor divergente (pago=%s, esperado=%s).",
+                payment_id,
+                paid_cents,
+                order.amount_cents,
+            )
+            return web.json_response(
+                {"ok": False, "error": "amount_mismatch"},
+                status=400,
+            )
 
         ok, confirmed_order, account, msg = await confirm_order_payment(session, order.id)
         buyer_tg_id = None
@@ -542,6 +621,8 @@ async def pushinpay_webhook_handler(request: web.Request) -> web.Response:
 
 def register_portal_routes(app: web.Application) -> None:
     """Registra rotas do WebPainel (/), PortalRevenda (/revenda) e Webhook PushinPay."""
+    if web_security_middleware not in app.middlewares:
+        app.middlewares.append(web_security_middleware)
     app.router.add_get("/", portal_index_handler)
     app.router.add_get("/revenda", portal_reseller_handler)
     app.router.add_get("/api/public/info", public_info_handler)

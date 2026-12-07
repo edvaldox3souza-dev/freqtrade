@@ -154,7 +154,10 @@ async def run_bot() -> None:
 
     watcher_task: asyncio.Task[None] | None = None
     try:
-        await configure_bot_commands(bot)
+        try:
+            await configure_bot_commands(bot)
+        except Exception as exc:
+            logger.warning("Falha não crítica ao registrar comandos do bot: %s", exc)
         if settings.KEEPALIVE_ENABLED:
             keepalive_service.start()
 
@@ -162,11 +165,23 @@ async def run_bot() -> None:
             base_url = settings.effective_webhook_base_url()
             webhook_url = f"{base_url}/webhook"
             secret = _derive_webhook_secret()
-            await bot.set_webhook(
-                webhook_url,
-                secret_token=secret,
-                drop_pending_updates=settings.DROP_PENDING_UPDATES,
-            )
+            for attempt in range(1, 4):
+                try:
+                    await bot.set_webhook(
+                        webhook_url,
+                        secret_token=secret,
+                        drop_pending_updates=settings.DROP_PENDING_UPDATES,
+                    )
+                    break
+                except Exception as exc:
+                    if attempt == 3:
+                        raise
+                    logger.warning(
+                        "Tentativa %s/3 de set_webhook falhou (%s); tentando novamente...",
+                        attempt,
+                        type(exc).__name__,
+                    )
+                    await asyncio.sleep(attempt * 2)
             watcher_task = asyncio.create_task(trial_expiry_watcher(bot))
             stop_event = asyncio.Event()
             loop = asyncio.get_running_loop()
@@ -192,14 +207,18 @@ async def run_bot() -> None:
         )
         await dp.start_polling(bot)
     finally:
-        await keepalive_service.stop()
+        with contextlib.suppress(Exception):
+            await keepalive_service.stop()
         if watcher_task is not None:
             watcher_task.cancel()
             with contextlib.suppress(asyncio.CancelledError):
                 await watcher_task
-        await runner.cleanup()
-        await bot.session.close()
-        await engine.dispose()
+        with contextlib.suppress(Exception):
+            await runner.cleanup()
+        with contextlib.suppress(Exception):
+            await bot.session.close()
+        with contextlib.suppress(Exception):
+            await engine.dispose()
         logger.info("Recursos encerrados com segurança.")
 
 

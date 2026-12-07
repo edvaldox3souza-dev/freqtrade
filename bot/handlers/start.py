@@ -59,6 +59,7 @@ def _home_text(first_name: str, reseller_credits: int) -> str:
 
 
 @router.message(CommandStart())
+@router.message(Command("menu"))
 async def cmd_start(message: Message, state: FSMContext) -> None:
     await state.clear()
     user_tg = message.from_user
@@ -116,12 +117,14 @@ async def cb_home(query: CallbackQuery, state: FSMContext) -> None:
 
 
 @router.callback_query(MenuCb.filter(F.action == "players"))
-async def cb_players(query: CallbackQuery) -> None:
+async def cb_players(query: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
     await safe_edit_or_send(query, PLAYERS_GUIDE_TEXT, back_home_keyboard())
 
 
 @router.callback_query(MenuCb.filter(F.action == "support"))
-async def cb_support(query: CallbackQuery) -> None:
+async def cb_support(query: CallbackQuery, state: FSMContext) -> None:
+    await state.clear()
     support = html_decoration.quote(settings.SUPPORT_USERNAME or "@suporte")
     text = (
         "💬 <b>Central de Suporte</b>\n"
@@ -197,7 +200,7 @@ async def cb_web_set_start(query: CallbackQuery, state: FSMContext) -> None:
     )
 
 
-@router.message(WebAuthStates.waiting_credentials, F.text == "/cancel")
+@router.message(WebAuthStates.waiting_credentials, Command("cancel"))
 async def msg_web_set_cancel(message: Message, state: FSMContext) -> None:
     await state.clear()
     u = message.from_user

@@ -33,7 +33,8 @@ def normalize_database_url(url: str) -> str:
             if k in _UNSUPPORTED_ASYNCPG_PARAMS:
                 continue
             if k == "sslmode":
-                clean_params.append(("ssl", v))
+                ssl_val = "require" if v in ("require", "verify-ca", "verify-full") else v
+                clean_params.append(("ssl", ssl_val))
             else:
                 clean_params.append((k, v))
         raw = urlunparse(parsed._replace(query=urlencode(clean_params)))
@@ -66,6 +67,8 @@ def build_engine(database_url: str | None = None) -> AsyncEngine:
     is_supabase = "supabase.co" in url or "supabase.com" in url
     connect_args: dict[str, object] = {
         "statement_cache_size": 0,
+        "timeout": 15,
+        "command_timeout": 30,
         "server_settings": {"search_path": f"{schema},public"},
     }
     if is_supabase and "ssl=" not in url:

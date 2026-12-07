@@ -7,6 +7,7 @@ import re
 import secrets
 import string
 import time
+from datetime import UTC, datetime
 from typing import Literal
 
 from sqlalchemy import select
@@ -189,7 +190,16 @@ async def authenticate_portal_user(
         .scalars()
         .all()
     )
+    now_utc = datetime.now(UTC)
     for acc in accounts:
+        if acc.expires_at is not None:
+            exp = (
+                acc.expires_at.replace(tzinfo=UTC)
+                if acc.expires_at.tzinfo is None
+                else acc.expires_at
+            )
+            if exp <= now_utc:
+                continue
         if hmac.compare_digest(raw_password, acc.password) and acc.assigned_user_id:
             owner = (
                 await session.execute(select(User).where(User.id == acc.assigned_user_id))

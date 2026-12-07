@@ -95,7 +95,7 @@ async def _render_catalog(event: Message | CallbackQuery) -> None:
             "• 🗓️ Guia de programação (EPG) integrado\n\n"
             "<i>Solicite seu Teste Grátis de 6h para conhecer!</i>"
         )
-        await safe_edit_or_send(event, text, plans_keyboard([], 1, 1))
+        await safe_edit_or_send(event, text, catalog_keyboard())
         return
 
     cats = ", ".join(html_decoration.quote(c) for c in stats.sample_categories[:8])
@@ -144,7 +144,7 @@ async def cb_catalog_search_start(query: CallbackQuery, state: FSMContext) -> No
     )
 
 
-@router.message(CatalogStates.waiting_search_query, F.text == "/cancel")
+@router.message(CatalogStates.waiting_search_query, Command("cancel"))
 async def msg_catalog_search_cancel(message: Message, state: FSMContext) -> None:
     await state.clear()
     await _render_catalog(message)
@@ -179,12 +179,16 @@ async def msg_catalog_search_results(message: Message, state: FSMContext) -> Non
 
 
 @router.callback_query(PlanListCb.filter())
-async def cb_plans(query: CallbackQuery, callback_data: PlanListCb) -> None:
+async def cb_plans(query: CallbackQuery, callback_data: PlanListCb, state: FSMContext) -> None:
+    await state.clear()
     await _render_plans(query, page=callback_data.page)
 
 
 @router.callback_query(PlanDetailCb.filter())
-async def cb_plan_detail(query: CallbackQuery, callback_data: PlanDetailCb) -> None:
+async def cb_plan_detail(
+    query: CallbackQuery, callback_data: PlanDetailCb, state: FSMContext
+) -> None:
+    await state.clear()
     async with get_session() as session:
         plan = (
             await session.execute(

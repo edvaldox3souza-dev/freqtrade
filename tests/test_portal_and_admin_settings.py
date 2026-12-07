@@ -193,8 +193,8 @@ async def test_web_portal_endpoints_and_pushinpay_webhook(tmp_path, monkeypatch)
         # 4. Webhook PushinPay valida API externa e confirma pedido idempotentemente
         with (
             patch(
-                "bot.web_portal.check_pushinpay_payment",
-                new=AsyncMock(return_value="paid"),
+                "bot.web_portal.check_pushinpay_payment_details",
+                new=AsyncMock(return_value=("paid", None)),
             ),
             patch(
                 "bot.services.iptv_service.provision_dispatcharr_user",
@@ -362,4 +362,80 @@ async def test_reseller_renew_endpoint_auth_and_success(tmp_path, monkeypatch):
         r_bad_id = await client.post("/api/reseller/accounts/abc/renew")
         assert r_bad_id.status == 400
 
+    await engine.dispose()
+
+
+async def test_security_expired_iptv_login_bruteforce_csrf_and_headers(tmp_path, monkeypatch):
+    from contextlib import asynccontextmanager
+    from datetime import UTC, datetime, timedelta
+
+    from bot.web_portal import reset_login_rate_limiter
+
+    reset_login_rate_limiter()
+    db_path = tmp_path / "sec_hardening.db"
+    engine = create_async_engine(f"sqlite+aiosqlite:///{db_path.as_posix()}")
+    async with engine.begin() as conn:
+        await conn.run_sync(Base.metadata.create_all)
+    session_factory = async_sessionmaker(bind=engine, class_=AsyncSession, expire_on_commit=False)
+
+    @asynccontextmanager
+    async def _test_get_session():
+        async with session_factory() as sess:
+            yield sess
+
+    monkeypatch.setattr("bot.web_portal.get_session", _test_get_session)
+
+    async with session_factory() as sess:
+        await ensure_seed_data(sess)
+        owner = await get_or_create_user(
+            sess, telegram_id=9501, username="dono_trial", full_name="Dono Trial"
+        )
+        expired_acc = IPTVAccount(
+            host="http://dns.br:8080",
+            username="trial_expirado",
+            password="pass_expirado",
+            is_trial=True,
+            is_used=True,
+            assigned_user_id=owner.id,
+            expires_at=datetime.now(UTC) - timedelta(hours=1),
+        )
+        sess.add(expired_acc)
+        await sess.commit()
+
+        # Conta IPTV expirada NÃO pode autenticar no WebPainel
+        auth_ok, _, _ = await authenticate_portal_user(
+            sess, "user", "trial_expirado", "pass_expirado"
+        )
+        assert auth_ok is False
+
+    app = create_web_app()
+    async with TestClient(TestServer(app)) as client:
+        # 1. Headers de segurança HTTP presentes
+        r_idx = await client.get("/")
+        assert r_idx.status == 200
+        assert r_idx.headers.get("X-Content-Type-Options") == "nosniff"
+        assert r_idx.headers.get("X-Frame-Options") == "DENY"
+
+        # 2. CSRF cross-site bloqueado com 403
+        r_csrf = await client.post(
+            "/api/login",
+            json={"portal": "user", "login": "x", "password": "y"},
+            headers={"Origin": "https://evil.attacker.example"},
+        )
+        assert r_csrf.status == 403
+
+        # 3. Brute-force bloqueado com 429 após 10 falhas
+        for _ in range(10):
+            r_fail = await client.post(
+                "/api/login",
+                json={"portal": "user", "login": "alvo_bf", "password": "errada"},
+            )
+            assert r_fail.status == 401
+        r_blocked = await client.post(
+            "/api/login",
+            json={"portal": "user", "login": "alvo_bf", "password": "errada"},
+        )
+        assert r_blocked.status == 429
+
+    reset_login_rate_limiter()
     await engine.dispose()

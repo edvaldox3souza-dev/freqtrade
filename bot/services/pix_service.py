@@ -175,18 +175,18 @@ async def create_pix_charge(
     )
 
 
-async def check_pushinpay_payment(
+async def check_pushinpay_payment_details(
     payment_id: str,
     pushinpay_token: str | None = None,
     pushinpay_api_url: str | None = None,
-) -> str:
-    """Consulta pontualmente o status da transação na PushinPay (sob demanda)."""
+) -> tuple[str, int | None]:
+    """Consulta status e valor (em centavos) da transação diretamente na PushinPay."""
     token = (pushinpay_token if pushinpay_token is not None else settings.PUSHINPAY_TOKEN).strip()
     api_url = (
         pushinpay_api_url if pushinpay_api_url is not None else settings.PUSHINPAY_API_URL
     ).strip()
     if not token or token.startswith("pushinpay_token_placeholder"):
-        return "unknown"
+        return "unknown", None
     endpoint = f"{api_url.rstrip('/')}/api/transactions/{payment_id}"
     headers = {
         "Authorization": f"Bearer {token}",
@@ -197,10 +197,35 @@ async def check_pushinpay_payment(
             resp = await client.get(endpoint, headers=headers)
             resp.raise_for_status()
             data = resp.json()
-        return str(data.get("status", "unknown")).lower()
+        if not isinstance(data, dict):
+            return "unknown", None
+        status = str(data.get("status", "unknown")).lower()
+        raw_val = data.get("value")
+        val_cents = (
+            int(str(raw_val).strip())
+            if raw_val is not None and str(raw_val).strip().isdecimal()
+            else None
+        )
+        return status, val_cents
     except Exception as exc:
-        logger.warning("Erro ao consultar transação %s na PushinPay: %s", payment_id, exc)
-        return "unknown"
+        logger.warning(
+            "Erro ao consultar transação %s na PushinPay: %s", payment_id, type(exc).__name__
+        )
+        return "unknown", None
+
+
+async def check_pushinpay_payment(
+    payment_id: str,
+    pushinpay_token: str | None = None,
+    pushinpay_api_url: str | None = None,
+) -> str:
+    """Consulta pontualmente o status da transação na PushinPay (sob demanda)."""
+    status, _ = await check_pushinpay_payment_details(
+        payment_id,
+        pushinpay_token=pushinpay_token,
+        pushinpay_api_url=pushinpay_api_url,
+    )
+    return status
 
 
 async def test_pushinpay_connection(

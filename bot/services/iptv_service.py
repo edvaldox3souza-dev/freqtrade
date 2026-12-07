@@ -323,17 +323,19 @@ async def renew_reseller_access(
     duration_days: int = 30,
 ) -> tuple[bool, str, IPTVAccount | None]:
     """Renova o acesso IPTV de um cliente do revendedor consumindo 1 crédito."""
-    if not reseller.is_reseller:
+    if not reseller.is_reseller and reseller.reseller_credits <= 0:
         return False, "Acesso restrito a revendedores.", None
 
     account = (
         await session.execute(
-            select(IPTVAccount).where(
+            select(IPTVAccount)
+            .where(
                 IPTVAccount.id == account_id,
                 IPTVAccount.assigned_user_id == reseller.id,
                 IPTVAccount.client_label.is_not(None),
                 IPTVAccount.assigned_order_id.is_(None),
             )
+            .with_for_update()
         )
     ).scalar_one_or_none()
     if account is None:
@@ -384,26 +386,23 @@ async def fetch_expired_trials_to_notify(
 
     notifiable: list[tuple[IPTVAccount, int, str]] = []
     for account, tg_id, full_name in rows:
+        if account.dispatcharr_user_id:
+            deleted = await delete_dispatcharr_user(account.dispatcharr_user_id)
+            if not deleted:
+                logger.warning(
+                    "Falha ao revogar trial #%s (dispatcharr_id=%s); "
+                    "nova tentativa no próximo ciclo.",
+                    account.id,
+                    account.dispatcharr_user_id,
+                )
+                continue
+
         res = await session.execute(
             update(IPTVAccount)
             .where(IPTVAccount.id == account.id, IPTVAccount.trial_reminder_sent.is_(False))
-            .values(trial_reminder_sent=True)
+            .values(trial_reminder_sent=True, dispatcharr_user_id=None)
         )
         if res.rowcount == 1:
-            if account.dispatcharr_user_id:
-                deleted = await delete_dispatcharr_user(account.dispatcharr_user_id)
-                if deleted:
-                    await session.execute(
-                        update(IPTVAccount)
-                        .where(IPTVAccount.id == account.id)
-                        .values(dispatcharr_user_id=None)
-                    )
-                else:
-                    logger.warning(
-                        "Falha ao revogar trial #%s (dispatcharr_id=%s).",
-                        account.id,
-                        account.dispatcharr_user_id,
-                    )
             notifiable.append((account, tg_id, full_name))
 
     if notifiable:

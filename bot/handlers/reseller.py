@@ -195,7 +195,7 @@ async def cb_reseller_gen_start(query: CallbackQuery, state: FSMContext) -> None
     )
 
 
-@router.message(ResellerStates.waiting_client_name, F.text == "/cancel")
+@router.message(ResellerStates.waiting_client_name, Command("cancel"))
 async def msg_reseller_client_cancel(message: Message, state: FSMContext) -> None:
     await state.clear()
     u = message.from_user

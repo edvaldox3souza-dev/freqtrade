@@ -32,11 +32,13 @@ async def get_player_status(host: str, username: str, password: str) -> XtreamUs
                 f"{clean_host}/player_api.php",
                 params={"username": username, "password": password},
             )
-            if resp.status_code >= 500:
+            if resp.status_code >= 400:
                 return None
             data = resp.json()
+            if not isinstance(data, dict):
+                return None
     except Exception as exc:
-        logger.warning("Erro ao consultar player_api.php (%s): %s", clean_host, exc)
+        logger.warning("Erro ao consultar player_api.php (%s): %s", clean_host, type(exc).__name__)
         return None
 
     try:
