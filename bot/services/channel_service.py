@@ -45,13 +45,20 @@ def normalize_category(raw: str | None, group_title: str = "", stream_url: str =
     if val in ("canal", "canais", "live", "tv", "channel", "channels"):
         return "Canais"
 
-    if any(k in grp for k in ("filme", "movie", "vod", "cinema", "lançamento", "lancamento")):
-        return "Filmes"
-    if any(k in grp for k in ("serie", "série", "series", "novela", "anime", "temporada")):
-        return "Séries"
     if "/movie/" in url_l or url_l.endswith((".mp4", ".mkv", ".avi")):
         return "Filmes"
     if "/series/" in url_l:
+        return "Séries"
+    channel_hints = (
+        "canal", "canais", "ao vivo", "24h", "24 horas",
+        "tv ", "iptv", "esporte", "notícia", "noticia",
+        "aberto", "abertos", "telecine", "hbo",
+    )
+    if any(k in grp for k in channel_hints):
+        return "Canais"
+    if any(k in grp for k in ("filme", "movie", "vod", "cinema", "lançamento", "lancamento")):
+        return "Filmes"
+    if any(k in grp for k in ("serie", "série", "series", "novela", "anime", "temporada")):
         return "Séries"
     return "Canais"
 
