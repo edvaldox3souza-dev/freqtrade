@@ -29,7 +29,7 @@ Informações essenciais sobre o serviço da Brazil SmS Store:
 1. O bot principal de compra e recebimento de SMS é o @BrazilSmSOfficialBot.
 2. O canal de atualizações e estoque em tempo real é o @BrazilSmSAlerts.
 3. Formas de pagamento automáticas: PIX Instantâneo (PushinPay ou Oasyfy) e Criptomoedas (Binance Pay em USDT).
-4. Como comprar número: O cliente clica em "💰 Saldo" no bot principal, recarrega o valor desejado (mínimo R$ 5,00), vai em "🛍️ Loja" e escolhe o serviço (WhatsApp, Telegram, Shopee, Uber, Instagram, OpenAI, etc.).
+4. Como comprar número: O cliente clica em "💰 Saldo" no bot principal, recarrega o valor desejado (mínimo R$ 10,00), vai em "🛍️ Loja" e escolhe o serviço (WhatsApp, Telegram, Shopee, Uber, Instagram, OpenAI, etc.).
 5. O número é entregue imediatamente e o código de verificação SMS chega na hora no chat do bot.
 6. Garantia: Se o código SMS não for enviado pelo app no prazo de 15 minutos, o cliente pode clicar em "❌ Cancelar e Estornar" no bot principal e o saldo é 100% devolvido para a carteira na hora!
 7. Comprovantes de PIX: Se o cliente mandar um comprovante de recarga, confirme que recebeu com carinho e que a equipe financeira já está creditando na conta dele.

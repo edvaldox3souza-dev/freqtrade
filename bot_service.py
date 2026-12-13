@@ -17,7 +17,7 @@ from typing import Dict, Any, List, Optional
 import httpx
 import qrcode
 
-from db_backend import DB_PATH, IS_POSTGRES, db_connect, db_label
+from db_backend import IS_POSTGRES, db_connect, db_label
 
 from aiogram import Bot, Dispatcher, types, F
 from aiogram.exceptions import TelegramBadRequest
@@ -458,7 +458,7 @@ def init_db():
         'binance_api_key': os.getenv('BINANCE_API_KEY', ''),
         'binance_secret_key': os.getenv('BINANCE_SECRET_KEY', ''),
         'mercadopago_token': os.getenv('MERCADOPAGO_TOKEN', ''),
-        'min_topup_amount': os.getenv('MIN_TOPUP_AMOUNT', '5.0'),
+        'min_topup_amount': os.getenv('MIN_TOPUP_AMOUNT', '10.0'),
         'usd_to_brl_rate': os.getenv('USD_TO_BRL_RATE', '5.80'),
         'alert_recharges': '1',
         'alert_new_users': '1',
@@ -1130,7 +1130,7 @@ def main_menu_kb(user_id: int) -> InlineKeyboardMarkup:
         ]
         if user_id == ADMIN_ID:
             rows.append([InlineKeyboardButton(text="🎛️ Admin Panel SOTA", callback_data="admin_panel")])
-        rows.append([InlineKeyboardButton(text="🌐 Language: 🇺🇸 English (US)", callback_data="toggle_lang")])
+        rows.append([InlineKeyboardButton(text="💰 Saldo", callback_data="balance")])
     else:
         rows = [
             [
@@ -1152,7 +1152,7 @@ def main_menu_kb(user_id: int) -> InlineKeyboardMarkup:
         ]
         if user_id == ADMIN_ID:
             rows.append([InlineKeyboardButton(text="🎛️ Painel Admin SOTA", callback_data="admin_panel")])
-        rows.append([InlineKeyboardButton(text="🌐 Idioma: 🇧🇷 Português (Brasil)", callback_data="toggle_lang")])
+        rows.append([InlineKeyboardButton(text="💰 Saldo", callback_data="balance")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
 
 def persistent_menu_kb(user_id: int) -> ReplyKeyboardMarkup:
@@ -1188,9 +1188,9 @@ def persistent_menu_kb(user_id: int) -> ReplyKeyboardMarkup:
 def balance_kb() -> InlineKeyboardMarkup:
     """Teclado inline reutilizável de recarga da carteira respeitando o mínimo configurado."""
     try:
-        min_amt = float(get_setting("min_topup_amount", "5.0"))
+        min_amt = float(get_setting("min_topup_amount", "10.0"))
     except Exception:
-        min_amt = 5.0
+        min_amt = 10.0
     presets = [
         (5, "🟢 R$ 5,00"),
         (10, "🔵 R$ 10,00"),
@@ -1392,18 +1392,10 @@ def _resolve_item_spec(service_type: str, item_id: str) -> tuple[str, str, str, 
 
 def payment_options_kb(service_type: str, item_id: str, price: float, user_balance: float) -> InlineKeyboardMarkup:
     st_char = "w" if service_type == "whatsapp" else "s"
-    rows = []
-    # 1. Opção Saldo em Conta (Fundo Verde style="success")
-    rows.append([InlineKeyboardButton(text=f"💰 Saldo em Carteira (R$ {user_balance:.2f})", callback_data=f"po:b:{st_char}:{item_id}", style="success")])
-
-    # 2. Gateways Ativos e Configurados (callback_data compacto <= 40 bytes)
-    if get_setting("gateway_pushinpay_active", "1") == "1" and get_setting("pushinpay_token", "").strip():
-        rows.append([InlineKeyboardButton(text="💠 PIX Instantâneo (PushinPay)", callback_data=f"po:p:{st_char}:{item_id}", style="primary")])
-    if get_setting("gateway_oasyfy_active", "0") == "1" and get_setting("oasyfy_secret_key", "").strip():
-        rows.append([InlineKeyboardButton(text="⚡ PIX Instantâneo (Oasyfy)", callback_data=f"po:o:{st_char}:{item_id}", style="primary")])
-    if get_setting("gateway_binance_active", "0") == "1" and get_setting("binance_api_key", "").strip() and get_setting("binance_secret_key", "").strip():
-        rows.append([InlineKeyboardButton(text="💎 Binance Pay (USDT)", callback_data=f"po:n:{st_char}:{item_id}", style="primary")])
-
+    rows = [
+        [InlineKeyboardButton(text=f"💰 Saldo em Carteira (R$ {user_balance:.2f})", callback_data=f"po:b:{st_char}:{item_id}", style="success")],
+        [InlineKeyboardButton(text="💳 Recarregar Saldo", callback_data="balance", style="primary")],
+    ]
     back_cb = "shop_whatsapp:0" if service_type == "whatsapp" else "shop"
     rows.append([InlineKeyboardButton(text="« Voltar", callback_data=back_cb, style="danger")])
     return InlineKeyboardMarkup(inline_keyboard=rows)
@@ -2514,7 +2506,7 @@ async def _handle_order_payment(query: CallbackQuery, gateway: str, service_type
                 f"🛒 <b>Produto:</b> {html.escape(item_title)}\n"
                 f"💵 <b>Preço:</b> R$ {price:.2f}\n"
                 f"💰 <b>Seu Saldo:</b> R$ {current_bal:.2f}\n\n"
-                "Escolha um dos métodos de pagamento instantâneo abaixo para concluir:",
+                "Recarregue seu saldo na carteira para concluir a compra:",
                 reply_markup=payment_options_kb(service_type, item_id, price, current_bal),
             )
             await query.answer()
@@ -2564,112 +2556,23 @@ async def _handle_order_payment(query: CallbackQuery, gateway: str, service_type
             await query.answer()
         return
 
-    # 2. PushinPay PIX Direto (token curto cp:<token> <= 15 bytes)
-    if gateway == "pushinpay":
-        token = get_setting("pushinpay_token", "")
-        base_url = get_setting("pushinpay_base_url", "https://api.pushinpay.com.br/api")
-        charge = await PushinPayClient(token, base_url).create_pix_charge(price)
-        if not charge.get("ok"):
-            await query.answer(f"Erro PushinPay: {charge.get('error')}", show_alert=True)
-            return
-
-        pix_id = charge.get("pix_id")
-        pix_code = charge.get("copia_e_cola")
-        pay_token = save_pending_payment(
-            user_id=query.from_user.id,
-            kind="direct",
-            gateway="pushinpay",
-            payment_id=pix_id,
-            amount=price,
-            service_type=service_type,
-            item_id=item_id,
-        )
-        sent = await send_pix_qr_photo(
-            query=query,
-            amount=price,
-            pix_code=pix_code,
-            pix_id=pix_id,
-            gateway_label="PushinPay",
-            verify_cb=f"cp:{pay_token}",
-            cancel_cb="shop",
-            item_title=item_title,
-        )
-        attach_pending_payment_msg(pay_token, sent.chat.id, sent.message_id)
-        return
-
-    # 3. Oasyfy PIX Direto
-    if gateway == "oasyfy":
-        pub_key = get_setting("oasyfy_public_key", "")
-        sec_key = get_setting("oasyfy_secret_key", "")
-        base_url = get_setting("oasyfy_base_url", "https://app.oasyfy.com/api/v1")
-        identifier = f"BSMS_ORD_{query.from_user.id}_{int(time.time())}"
-        charge = await OasyfyClient(pub_key, sec_key, base_url).create_pix_charge(price, identifier)
-        if not charge.get("ok"):
-            await query.answer(f"Erro Oasyfy: {charge.get('error')}", show_alert=True)
-            return
-
-        pix_id = charge.get("pix_id")
-        pix_code = charge.get("copia_e_cola")
-        pay_token = save_pending_payment(
-            user_id=query.from_user.id,
-            kind="direct",
-            gateway="oasyfy",
-            payment_id=pix_id,
-            amount=price,
-            service_type=service_type,
-            item_id=item_id,
-        )
-        sent = await send_pix_qr_photo(
-            query=query,
-            amount=price,
-            pix_code=pix_code,
-            pix_id=pix_id,
-            gateway_label="Oasyfy",
-            verify_cb=f"cp:{pay_token}",
-            cancel_cb="shop",
-            item_title=item_title,
-        )
-        attach_pending_payment_msg(pay_token, sent.chat.id, sent.message_id)
-        return
-
-    # 4. Binance Pay USDT
-    if gateway == "binance":
-        api_key = get_setting("binance_api_key", "")
-        sec_key = get_setting("binance_secret_key", "")
-        order = await BinancePayClient(api_key, sec_key).create_order(price, query.from_user.id, item_title)
-        if not order.get("ok"):
-            await query.answer(f"Erro Binance: {order.get('error')}", show_alert=True)
-            return
-
-        order_id = order.get("order_id")
-        checkout_url = order.get("checkout_url")
-        usdt_amt = order.get("amount_usdt")
-        pay_token = save_pending_payment(
-            user_id=query.from_user.id,
-            kind="direct",
-            gateway="binance",
-            payment_id=order_id,
-            amount=price,
-            service_type=service_type,
-            item_id=item_id,
-        )
-        text = (
-            "💎 <b>Binance Pay (Cripto USDT) — Ativação de Número</b>\n\n"
-            f"🛒 <b>Produto:</b> {html.escape(item_title)}\n"
-            f"💵 <b>Valor:</b> R$ {price:.2f} (~ <code>{usdt_amt:.2f} USDT</code>)\n"
-            f"🆔 <b>Ordem:</b> <code>{html.escape(str(order_id))}</code>\n\n"
-            "Clique no botão abaixo para pagar com o App da Binance e depois confirme a liberação do número:"
-        )
-        kb = InlineKeyboardMarkup(inline_keyboard=[
-            [InlineKeyboardButton(text="🚀 Pagar com Binance App", url=checkout_url)],
-            [InlineKeyboardButton(text="🔄 Já Paguei / Ativar Número", callback_data=f"cp:{pay_token}")],
-            [InlineKeyboardButton(text="« Cancelar Pedido", callback_data="shop")],
-        ])
-        await _safe_replace_or_answer(query.message, text, reply_markup=kb)
-        await query.answer()
-        return
-
-    await query.answer("Gateway selecionado indisponível no momento. Use PushinPay ou Saldo.", show_alert=True)
+    # Pagamento direto no produto desativado: apenas recarga de saldo na carteira
+    try:
+        min_amt = float(get_setting("min_topup_amount", "10.0"))
+    except Exception:
+        min_amt = 10.0
+    await _safe_replace_or_answer(
+        query.message,
+        "⚠️ <b>Pagamento Direto no Produto Desativado</b>\n\n"
+        "Para comprar números na loja, faça primeiro uma <b>recarga de saldo na sua carteira</b> "
+        f"(valor mínimo: <code>R$ {min_amt:.2f}</code>) e depois finalize usando seu saldo.",
+        reply_markup=InlineKeyboardMarkup(inline_keyboard=[
+            [InlineKeyboardButton(text="💰 Recarregar Saldo", callback_data="balance", style="primary")],
+            [InlineKeyboardButton(text="« Voltar à Loja", callback_data="shop")],
+        ]),
+    )
+    await query.answer("PIX direto no produto desativado. Recarregue seu saldo.", show_alert=True)
+    return
 
 @dp.callback_query(F.data.startswith("po:"))
 async def cb_process_order_compact(query: CallbackQuery):
@@ -2863,7 +2766,7 @@ async def cb_cancel_order(query: CallbackQuery):
 async def cb_balance(query: CallbackQuery):
     get_user_or_create(query.from_user.id, query.from_user.username or "")
     u = get_user_profile_data(query.from_user.id)
-    min_amt = get_setting("min_topup_amount", "5.0")
+    min_amt = get_setting("min_topup_amount", "10.0")
     text = (
         "💰 <b>Sua Carteira — Brazil SmS Store</b>\n\n"
         f"💵 <b>Saldo Disponível:</b> <code>R$ {u[1]:.2f}</code>\n"
@@ -2913,9 +2816,9 @@ async def cb_rules(query: CallbackQuery):
 async def cb_topup_preset(query: CallbackQuery):
     amount = float(query.data.split(":")[1])
     try:
-        min_amt = float(get_setting("min_topup_amount", "5.0"))
+        min_amt = float(get_setting("min_topup_amount", "10.0"))
     except Exception:
-        min_amt = 5.0
+        min_amt = 10.0
     if amount < min_amt:
         await query.answer(f"⚠️ O depósito mínimo configurado é R$ {min_amt:.2f}. Escolha outro valor ou digite em 'Outro Valor'.", show_alert=True)
         return
@@ -2929,7 +2832,7 @@ async def cb_topup_preset(query: CallbackQuery):
 @dp.callback_query(F.data == "topup_custom")
 async def cb_topup_custom(query: CallbackQuery, state: FSMContext):
     await state.set_state(TopUpState.waiting_amount)
-    min_amt = get_setting("min_topup_amount", "5.0")
+    min_amt = get_setting("min_topup_amount", "10.0")
     text = (
         "✏️ <b>Digite o valor desejado para recarga:</b>\n\n"
         f"<i>(Mínimo: R$ {min_amt}. Exemplo: <code>15.00</code> ou <code>35</code>)</i>"
@@ -2944,7 +2847,7 @@ async def cb_topup_custom(query: CallbackQuery, state: FSMContext):
 async def process_custom_amount(message: types.Message, state: FSMContext):
     try:
         val = float(message.text.replace(",", ".").strip())
-        min_amt = float(get_setting("min_topup_amount", "5.0"))
+        min_amt = float(get_setting("min_topup_amount", "10.0"))
         if val < min_amt:
             await message.answer(f"⚠️ O valor mínimo de recarga é de R$ {min_amt:.2f}. Tente novamente:")
             return
@@ -3173,7 +3076,7 @@ async def cb_adm_gateways_menu(query: CallbackQuery, state: FSMContext):
     o_act = "Ativo ✅" if get_setting("gateway_oasyfy_active", "1") == "1" else "Desativado ⚪"
     m_act = "Ativo ✅" if get_setting("gateway_mercadopago_active", "1") == "1" else "Desativado ⚪"
     b_act = "Ativo ✅" if get_setting("gateway_binance_active", "1") == "1" else "Desativado ⚪"
-    min_amt = get_setting("min_topup_amount", "5.0")
+    min_amt = get_setting("min_topup_amount", "10.0")
 
     text = (
         "💳 <b>Gerenciamento de Formas de Pagamento & Gateways</b>\n\n"
@@ -3334,7 +3237,7 @@ async def cb_adm_cfg_min_amount(query: CallbackQuery, state: FSMContext):
     if query.from_user.id != ADMIN_ID:
         return
     await state.set_state(AdminStates.waiting_min_amount)
-    curr = get_setting("min_topup_amount", "5.0")
+    curr = get_setting("min_topup_amount", "10.0")
     text = (
         "💰 <b>Configurar Valor Mínimo de Recarga</b>\n\n"
         f"Valor mínimo atual: <code>R$ {curr}</code>\n\n"

@@ -14,7 +14,7 @@ from datetime import datetime, timezone, timedelta
 from typing import Any
 import httpx
 from openai import OpenAI
-from db_backend import DB_PATH, db_connect, db_exists
+from db_backend import db_connect, db_exists
 
 # Configuração de Logs
 logging.basicConfig(
