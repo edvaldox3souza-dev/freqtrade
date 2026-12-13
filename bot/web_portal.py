@@ -699,8 +699,29 @@ async def pushinpay_webhook_handler(request: web.Request) -> web.Response:
     return web.json_response({"ok": True, "confirmed": True, "message": msg})
 
 
+@web.middleware
+async def app_cors_middleware(
+    request: web.Request,
+    handler: Callable[[web.Request], Awaitable[web.Response]],
+) -> web.Response:
+    """Habilita CORS nas rotas /api/app/* para clientes Web / Google AI Studio."""
+    if not request.path.startswith("/api/app/"):
+        return await handler(request)
+    if request.method == "OPTIONS":
+        resp = web.Response(status=204)
+    else:
+        resp = await handler(request)
+    resp.headers["Access-Control-Allow-Origin"] = "*"
+    resp.headers["Access-Control-Allow-Methods"] = "GET, POST, OPTIONS"
+    resp.headers["Access-Control-Allow-Headers"] = "Authorization, Content-Type"
+    resp.headers["Access-Control-Max-Age"] = "86400"
+    return resp
+
+
 def register_portal_routes(app: web.Application) -> None:
     """Registra rotas do WebPainel (/), PortalRevenda (/revenda) e Webhook PushinPay."""
+    if app_cors_middleware not in app.middlewares:
+        app.middlewares.append(app_cors_middleware)
     if web_security_middleware not in app.middlewares:
         app.middlewares.append(web_security_middleware)
     app.router.add_get("/", portal_index_handler)
