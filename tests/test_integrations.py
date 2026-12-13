@@ -124,9 +124,15 @@ async def test_xtream_get_player_status_parses_response():
 
 async def test_health_endpoint_and_webhook_mode_detection(monkeypatch):
     monkeypatch.setattr(settings, "TELEGRAM_MODE", "auto")
+    monkeypatch.setattr(settings, "FLY_APP_NAME", "")
     monkeypatch.setattr(settings, "RENDER_EXTERNAL_URL", "")
     monkeypatch.setattr(settings, "WEBHOOK_BASE_URL", "")
     assert settings.effective_mode() == "polling"
+
+    monkeypatch.setattr(settings, "FLY_APP_NAME", "brazil-iptv-bot")
+    assert settings.effective_webhook_base_url() == "https://brazil-iptv-bot.fly.dev"
+    assert settings.effective_mode() == "webhook"
+    monkeypatch.setattr(settings, "FLY_APP_NAME", "")
 
     monkeypatch.setattr(settings, "RENDER_EXTERNAL_URL", "https://brazil-iptv-bot.onrender.com/")
     assert settings.effective_webhook_base_url() == "https://brazil-iptv-bot.onrender.com"

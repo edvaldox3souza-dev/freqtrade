@@ -19,11 +19,12 @@ class Settings(BaseSettings):
     BOT_NAME: str = "Brazil IPTV Bot"
     ADMIN_TELEGRAM_ID: int = 0
 
-    # Modo e Servidor Web (Render Web Service)
+    # Modo e Servidor Web (Fly.io / Render Web Service)
     PORT: int = 8000
     HOST: str = "0.0.0.0"  # noqa: S104
     TELEGRAM_MODE: str = "auto"  # auto | webhook | polling
     WEBHOOK_BASE_URL: str = ""
+    FLY_APP_NAME: str = ""
     RENDER_EXTERNAL_URL: str = ""
     WEBSITE_URL: str = ""
     TELEGRAM_WEBHOOK_SECRET: str = ""
@@ -64,16 +65,21 @@ class Settings(BaseSettings):
     KEEPALIVE_PING_PUBLIC_URL: bool = True
 
     def effective_webhook_base_url(self) -> str:
-        """Retorna URL pública base para webhook (RENDER_EXTERNAL_URL ou WEBHOOK_BASE_URL)."""
+        """Retorna URL pública base para webhook (WEBHOOK_BASE_URL, FLY_APP_NAME ou RENDER)."""
         raw = (self.WEBHOOK_BASE_URL or self.RENDER_EXTERNAL_URL or "").strip().rstrip("/")
-        return raw if raw.startswith(("https://", "http://")) else ""
+        if raw.startswith(("https://", "http://")):
+            return raw
+        fly_app = (self.FLY_APP_NAME or "").strip()
+        if fly_app:
+            return f"https://{fly_app}.fly.dev"
+        return ""
 
     def effective_website_url(self) -> str:
         """Retorna URL pública do Website (WEBSITE_URL, base do webhook ou URL padrão)."""
         raw = (self.WEBSITE_URL or self.effective_webhook_base_url() or "").strip().rstrip("/")
         if raw.startswith(("https://", "http://")):
             return raw
-        return "https://brazil-iptv-bot.onrender.com"
+        return "https://brazil-iptv-bot.fly.dev"
 
     def effective_mode(self) -> str:
         """Resolve modo efetivo: webhook quando há URL pública configurada, senão polling."""

@@ -777,9 +777,7 @@ async def admin_login_handler(request: web.Request) -> web.Response:
 
     _LOGIN_ATTEMPTS.pop(rate_key, None)
     token = sign_session_token(0, "admin", ttl_seconds=86400 * 3)
-    resp = web.json_response(
-        {"ok": True, "message": msg, "using_default_password": using_default}
-    )
+    resp = web.json_response({"ok": True, "message": msg, "using_default_password": using_default})
     is_https = request.secure or request.headers.get("X-Forwarded-Proto", "").lower() == "https"
     resp.set_cookie(
         ADMIN_SESSION_COOKIE,
@@ -903,9 +901,7 @@ async def admin_apk_url_handler(request: web.Request) -> web.Response:
             "ok": True,
             "apk_url": raw_url,
             "message": (
-                "Link do APK atualizado no Bot e Painéis!"
-                if raw_url
-                else "Link do APK removido."
+                "Link do APK atualizado no Bot e Painéis!" if raw_url else "Link do APK removido."
             ),
         }
     )
@@ -1011,9 +1007,7 @@ async def admin_channels_import_handler(request: web.Request) -> web.Response:
             )
             if not ok:
                 return web.json_response({"ok": False, "error": msg}, status=400)
-            return web.json_response(
-                {"ok": True, "message": msg, "total": total, "counts": counts}
-            )
+            return web.json_response({"ok": True, "message": msg, "total": total, "counts": counts})
         if raw_text:
             total, counts = await import_channels_from_text(
                 session, raw_text, replace_existing=replace
@@ -1031,9 +1025,7 @@ async def admin_channels_import_handler(request: web.Request) -> web.Response:
                     "counts": counts,
                 }
             )
-    return web.json_response(
-        {"ok": False, "error": "Informe m3u_url ou m3u_text."}, status=400
-    )
+    return web.json_response({"ok": False, "error": "Informe m3u_url ou m3u_text."}, status=400)
 
 
 async def admin_channel_toggle_handler(request: web.Request) -> web.Response:
@@ -1097,9 +1089,7 @@ async def _fetch_active_user_account(session, user_id: int) -> IPTVAccount | Non
         if acc.expires_at is None:
             return acc
         exp = (
-            acc.expires_at.replace(tzinfo=UTC)
-            if acc.expires_at.tzinfo is None
-            else acc.expires_at
+            acc.expires_at.replace(tzinfo=UTC) if acc.expires_at.tzinfo is None else acc.expires_at
         )
         if exp > now_utc:
             return acc
@@ -1256,8 +1246,7 @@ async def app_catalog_handler(request: web.Request) -> web.Response:
                     {
                         "ok": False,
                         "error": (
-                            "Sua assinatura está expirada ou pendente. "
-                            "Adquira ou renove pelo bot."
+                            "Sua assinatura está expirada ou pendente. Adquira ou renove pelo bot."
                         ),
                     },
                     status=403,
@@ -1370,9 +1359,7 @@ async def app_create_pix_order_handler(request: web.Request) -> web.Response:
 
     async with get_session() as session:
         plan = (
-            await session.execute(
-                select(Plan).where(Plan.id == plan_id, Plan.is_active.is_(True))
-            )
+            await session.execute(select(Plan).where(Plan.id == plan_id, Plan.is_active.is_(True)))
         ).scalar_one_or_none()
         if plan is None:
             return web.json_response({"ok": False, "error": "Plano não encontrado."}, status=404)

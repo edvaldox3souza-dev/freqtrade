@@ -102,18 +102,14 @@ async def save_m3u_preset(
             "status": status[:32],
         }
     )
-    await set_dynamic_setting(
-        session, KEY_SAVED_M3U_LISTS, json.dumps(lists, ensure_ascii=False)
-    )
+    await set_dynamic_setting(session, KEY_SAVED_M3U_LISTS, json.dumps(lists, ensure_ascii=False))
     return True, "Lista M3U salva nas configurações.", lists
 
 
 async def delete_m3u_preset(session: AsyncSession, preset_id: str) -> list[dict[str, str]]:
     """Remove uma lista M3U salva pelo ID."""
     lists = [it for it in await get_saved_m3u_lists(session) if it.get("id") != preset_id]
-    await set_dynamic_setting(
-        session, KEY_SAVED_M3U_LISTS, json.dumps(lists, ensure_ascii=False)
-    )
+    await set_dynamic_setting(session, KEY_SAVED_M3U_LISTS, json.dumps(lists, ensure_ascii=False))
     return lists
 
 

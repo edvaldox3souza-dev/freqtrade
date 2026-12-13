@@ -217,9 +217,7 @@ async def test_admin_default_password_change_ssrf_and_non_ascii(monkeypatch, tmp
         assert r_non_ascii.status == 401
 
         # Login padrão admin/admin funciona
-        r_def = await client.post(
-            "/api/admin/login", json={"login": "admin", "password": "admin"}
-        )
+        r_def = await client.post("/api/admin/login", json={"login": "admin", "password": "admin"})
         assert r_def.status == 200
         d_def = await r_def.json()
         assert d_def["using_default_password"] is True
@@ -234,9 +232,7 @@ async def test_admin_default_password_change_ssrf_and_non_ascii(monkeypatch, tmp
         await client.post("/api/admin/logout")
 
         # Senha antiga não funciona mais
-        r_old = await client.post(
-            "/api/admin/login", json={"login": "admin", "password": "admin"}
-        )
+        r_old = await client.post("/api/admin/login", json={"login": "admin", "password": "admin"})
         assert r_old.status == 401
 
         # Nova senha funciona

@@ -50,9 +50,20 @@ def normalize_category(raw: str | None, group_title: str = "", stream_url: str =
     if "/series/" in url_l:
         return "Séries"
     channel_hints = (
-        "canal", "canais", "ao vivo", "24h", "24 horas",
-        "tv ", "iptv", "esporte", "notícia", "noticia",
-        "aberto", "abertos", "telecine", "hbo",
+        "canal",
+        "canais",
+        "ao vivo",
+        "24h",
+        "24 horas",
+        "tv ",
+        "iptv",
+        "esporte",
+        "notícia",
+        "noticia",
+        "aberto",
+        "abertos",
+        "telecine",
+        "hbo",
     )
     if any(k in grp for k in channel_hints):
         return "Canais"
@@ -312,8 +323,7 @@ async def list_channels(
         clean_s = search.strip()[:80].replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
         q = f"%{clean_s}%"
         stmt = stmt.where(
-            ChannelItem.title.ilike(q, escape="\\")
-            | ChannelItem.group_title.ilike(q, escape="\\")
+            ChannelItem.title.ilike(q, escape="\\") | ChannelItem.group_title.ilike(q, escape="\\")
         )
     safe_limit = max(1, min(int(limit), 2000))
     stmt = stmt.order_by(
@@ -326,10 +336,7 @@ async def list_channels(
     rows.sort(
         key=lambda r: (
             0
-            if (
-                "lançamento" in r.group_title.lower()
-                or "lancamento" in r.group_title.lower()
-            )
+            if ("lançamento" in r.group_title.lower() or "lancamento" in r.group_title.lower())
             else 1,
             0 if (r.logo_url or "").strip() else 1,
             r.group_title.lower(),

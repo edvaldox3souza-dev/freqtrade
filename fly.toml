@@ -1,0 +1,36 @@
+app = 'brazil-iptv-bot'
+primary_region = 'iad'
+
+[build]
+  dockerfile = 'Dockerfile'
+
+[env]
+  HOST = '0.0.0.0'
+  PORT = '8000'
+  TELEGRAM_MODE = 'webhook'
+  WEBHOOK_BASE_URL = 'https://brazil-iptv-bot.fly.dev'
+  WEBSITE_URL = 'https://brazil-iptv-bot.fly.dev'
+  DB_SCHEMA = 'brazil_iptv'
+  KEEPALIVE_ENABLED = 'true'
+  KEEPALIVE_INTERVAL_SECONDS = '180'
+  KEEPALIVE_PING_PUBLIC_URL = 'true'
+
+[http_service]
+  internal_port = 8000
+  force_https = true
+  auto_stop_machines = 'off'
+  auto_start_machines = true
+  min_machines_running = 1
+  processes = ['app']
+
+  [[http_service.checks]]
+    interval = '30s'
+    timeout = '5s'
+    grace_period = '20s'
+    method = 'GET'
+    path = '/health'
+
+[[vm]]
+  memory = '512mb'
+  cpu_kind = 'shared'
+  cpus = 1
