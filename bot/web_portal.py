@@ -26,6 +26,7 @@ from bot.services.channel_service import (
     get_catalog_summary,
     import_channels_from_text,
     import_channels_from_url,
+    list_balanced_catalog,
     list_channel_groups,
     list_channels,
     serialize_channel,
@@ -1261,14 +1262,25 @@ async def app_catalog_handler(request: web.Request) -> web.Response:
                     },
                     status=403,
                 )
-        items = await list_channels(
-            session,
-            only_active=True,
-            category=category,
-            group_title=group_title,
-            search=search,
-            limit=1000,
-        )
+        clean_group = (group_title or "").strip()
+        has_group = bool(clean_group and clean_group.lower() != "todos")
+        has_search = bool(search and search.strip())
+        if not has_group and not has_search:
+            items = await list_balanced_catalog(
+                session,
+                category=category,
+                per_group=12,
+                max_total=900,
+            )
+        else:
+            items = await list_channels(
+                session,
+                only_active=True,
+                category=category,
+                group_title=group_title if has_group else None,
+                search=search,
+                limit=1000,
+            )
         groups = await list_channel_groups(session, category=category)
         summary = await get_catalog_summary(session)
 

@@ -339,6 +339,57 @@ async def list_channels(
     return rows
 
 
+async def list_balanced_catalog(
+    session: AsyncSession,
+    category: str | None = None,
+    per_group: int = 12,
+    max_total: int = 900,
+) -> list[ChannelItem]:
+    """Retorna amostra balanceada de todos os grupos da categoria para a Home do app."""
+    from sqlalchemy import case
+
+    has_logo = case(
+        (ChannelItem.logo_url.isnot(None) & (ChannelItem.logo_url != ""), 0),
+        else_=1,
+    )
+    rn = (
+        func.row_number()
+        .over(
+            partition_by=ChannelItem.group_title,
+            order_by=[has_logo.asc(), ChannelItem.sort_order.asc(), ChannelItem.id.asc()],
+        )
+        .label("rn")
+    )
+    subq = select(ChannelItem.id.label("cid"), rn).where(ChannelItem.is_active.is_(True))
+    if category and category in _ALLOWED_CATEGORIES:
+        subq = subq.where(ChannelItem.category == category)
+    sub = subq.subquery()
+
+    stmt = (
+        select(ChannelItem)
+        .join(sub, ChannelItem.id == sub.c.cid)
+        .where(sub.c.rn <= max(1, per_group))
+        .limit(max_total)
+    )
+    rows = list((await session.execute(stmt)).scalars().all())
+    rows.sort(
+        key=lambda r: (
+            0
+            if (
+                "lançamento" in r.group_title.lower()
+                or "lancamento" in r.group_title.lower()
+                or "2026" in r.group_title
+                or "2025" in r.group_title
+            )
+            else 1,
+            0 if (r.logo_url or "").strip() else 1,
+            r.group_title.lower(),
+            r.title.lower(),
+        )
+    )
+    return rows
+
+
 async def list_channel_groups(
     session: AsyncSession,
     category: str | None = None,
